@@ -169,6 +169,8 @@ body.tv .status { display: none; }
 #inspector textarea { resize: vertical; }
 #inspector .row { display: flex; gap: 10px; align-items: flex-end; }
 #inspector .row > label { flex: 1; }
+#inspector .checks { display: flex; flex-direction: column; flex: 1.4; }
+#inspector .checks label.check { padding-bottom: 2px; }
 #inspector label.check { display: flex; align-items: center; gap: 6px; padding-bottom: 6px; color: var(--text); }
 #inspector .buttons { margin-top: 12px; flex-wrap: wrap; gap: 6px; }
 #inspector .facing { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; color: var(--muted); }

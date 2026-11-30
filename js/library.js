@@ -197,6 +197,7 @@ export class AssetLibrary extends EventTarget {
       category: rec.category,
       size: rec.size,
       creature: rec.creature,
+      solid: !!rec.solid,
       accent: rec.accent,
       tags: rec.tags || [],
       thumb: rec.thumb,

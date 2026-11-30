@@ -81,11 +81,13 @@ export class TableState extends EventTarget {
       name: fields.name || 'Piece',
       x: fields.x ?? 0,
       z: fields.z ?? 0,
+      y: fields.y ?? 0, // height above the mat (set by stacking)
       rot: fields.rot ?? 0,
       size: fields.size ?? 1,
       owner: fields.owner ?? 'GM',
       hidden: fields.hidden ?? false,
       notes: fields.notes ?? '',
+      solid: fields.solid ?? false,
     };
     this.pieces.set(piece.id, piece);
     this.emit('add', { piece });

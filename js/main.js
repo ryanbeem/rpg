@@ -7,6 +7,7 @@ import { Panels } from './ui.js';
 import { DEMO_SCENE } from './demo.js';
 import { AssetLibrary } from './library.js';
 import { getAsset } from './assets.js';
+import { autoSettle } from './stacking.js';
 
 const $ = (sel) => document.querySelector(sel);
 const AUTOSAVE_KEY = 'rpgaid.autosave';
@@ -31,6 +32,7 @@ const state = new TableState();
 const container = $('#table');
 const board = new Board(container, state);
 const interaction = new Interaction({ state, board, container });
+const resettle = autoSettle(state, (id) => board.pieceHeight(id));
 const panels = new Panels({ state, board, interaction, library, toast });
 const themeSel = $('#board-theme');
 
@@ -147,7 +149,7 @@ $('#file-import').addEventListener('change', async (e) => {
 
 // ---- imported assets ----------------------------------------------------------
 
-library.addEventListener('change', (e) => board.refreshAsset(e.detail.id));
+library.addEventListener('change', (e) => { board.refreshAsset(e.detail.id); resettle(); });
 
 const progressEl = $('#import-progress');
 async function importAssets(files) {

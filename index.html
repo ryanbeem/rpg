@@ -95,7 +95,10 @@
                 <option value="4">4 × 4</option>
               </select>
             </label>
-            <label class="check"><input id="insp-hidden" type="checkbox"> Hidden from players</label>
+            <div class="checks">
+              <label class="check"><input id="insp-hidden" type="checkbox"> Hidden from players</label>
+              <label class="check" title="Other pieces moved onto this one stand on top of it"><input id="insp-solid" type="checkbox"> Solid (others stack on top)</label>
+            </div>
           </div>
           <div class="facing">
             <span>Facing</span>
@@ -157,6 +160,7 @@
           <label class="check"><input id="ad-creature" type="checkbox"> Round base with facing arrow</label>
           <label class="check">Base colour <input id="ad-accent" type="color"></label>
         </div>
+        <label class="check" title="New pieces of this asset start out solid: other pieces moved onto them stand on top"><input id="ad-solid" type="checkbox"> Solid: other pieces stack on top</label>
       </div>
     </div>
     <div class="dialog-buttons">

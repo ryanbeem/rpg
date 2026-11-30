@@ -89,7 +89,7 @@ export class Interaction extends EventTarget {
     const pos = this.state.snap(x, z, asset.size, snap);
     this.state.checkpoint();
     const piece = this.state.add({
-      assetId, name: this.nextName(asset), x: pos.x, z: pos.z, rot: 0, size: asset.size,
+      assetId, name: this.nextName(asset), x: pos.x, z: pos.z, rot: 0, size: asset.size, solid: !!asset.solid,
     });
     this.select(piece.id);
     return piece;

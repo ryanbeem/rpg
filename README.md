@@ -21,6 +21,9 @@ terrain from the library, and move them around as the game goes.
 - **Saving**: the scene saves automatically in the browser. Named scenes can
   be saved and reopened, and exported to or imported from a `.json` file.
 - Undo and redo for every change.
+- **Solid pieces**: tick "Solid" on a piece (crates, barrels, chests, walls
+  and rocks start solid) and anything moved onto it stands on top instead of
+  sharing its space. Stacks settle back down when a piece underneath moves.
 - **Your own assets** (step 2): import 3D models (`.glb`, `.gltf`, `.obj`),
   pictures (as a standing figure, round token or floor tile) or a whole `.zip`
   asset pack. Imported assets are kept in the browser, can be renamed,
@@ -61,6 +64,7 @@ names, categories, sizes and settings, so it imports exactly as it was.
 | `js/assets.js` | The starter models and the asset registry |
 | `js/library.js` | Importing, storing (IndexedDB), editing and exporting your own assets |
 | `js/thumbs.js` | Library thumbnails |
+| `js/stacking.js` | Solid pieces and stacking |
 | `js/board.js` | The 3D scene: camera, lights, mat, and drawing the pieces |
 | `js/interaction.js` | Mouse, touch and keyboard |
 | `js/ui.js` | Library, piece list and the selected-piece panel |

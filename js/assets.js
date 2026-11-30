@@ -395,20 +395,20 @@ export const ASSETS = [
   { id: 'bld-tower', name: 'Tower', category: 'Buildings', size: 2, build: tower },
   { id: 'bld-tent', name: 'Tent', category: 'Buildings', size: 2, build: tent },
   { id: 'bld-well', name: 'Well', category: 'Buildings', size: 1, build: well },
-  { id: 'bld-wall', name: 'Stone wall', category: 'Buildings', size: 1, build: wall },
+  { id: 'bld-wall', name: 'Stone wall', category: 'Buildings', size: 1, solid: true, build: wall },
   { id: 'bld-fence', name: 'Fence', category: 'Buildings', size: 1, build: fence },
 
   { id: 'ter-pine', name: 'Pine tree', category: 'Terrain', size: 1, build: pine },
   { id: 'ter-oak', name: 'Oak tree', category: 'Terrain', size: 2, build: oak },
   { id: 'ter-bush', name: 'Bush', category: 'Terrain', size: 1, build: bush },
-  { id: 'ter-rock', name: 'Rocks', category: 'Terrain', size: 1, build: rock },
+  { id: 'ter-rock', name: 'Rocks', category: 'Terrain', size: 1, solid: true, build: rock },
   { id: 'ter-pond', name: 'Pond', category: 'Terrain', size: 2, build: pond },
 
   { id: 'prop-campfire', name: 'Campfire', category: 'Props', size: 1, build: campfire },
   { id: 'prop-wagon', name: 'Wagon', category: 'Props', size: 2, build: wagon },
-  { id: 'prop-barrel', name: 'Barrel', category: 'Props', size: 1, build: barrel },
-  { id: 'prop-crate', name: 'Crate', category: 'Props', size: 1, build: crate },
-  { id: 'prop-chest', name: 'Treasure chest', category: 'Props', size: 1, build: chest },
+  { id: 'prop-barrel', name: 'Barrel', category: 'Props', size: 1, solid: true, build: barrel },
+  { id: 'prop-crate', name: 'Crate', category: 'Props', size: 1, solid: true, build: crate },
+  { id: 'prop-chest', name: 'Treasure chest', category: 'Props', size: 1, solid: true, build: chest },
 ];
 
 export const BUILTIN_CATEGORIES = ['Heroes', 'Monsters', 'Animals', 'Buildings', 'Terrain', 'Props'];
