@@ -30,7 +30,7 @@ export function columnLabel(index) {
 export class TableState extends EventTarget {
   constructor() {
     super();
-    this.board = { cols: 24, rows: 18, theme: 'grass' };
+    this.board = { cols: 24, rows: 18, theme: 'grass', fog: null, background: null };
     this.pieces = new Map();
     this.undoStack = [];
     this.redoStack = [];
@@ -114,7 +114,11 @@ export class TableState extends EventTarget {
   }
 
   setBoard(patch) {
+    const old = { ...this.board };
     Object.assign(this.board, patch);
+    if (this.board.fog && (old.cols !== this.board.cols || old.rows !== this.board.rows)) {
+      this.board.fog = this.remapFog(old, this.board);
+    }
     // keep pieces on the (possibly smaller) board
     for (const p of this.pieces.values()) {
       const s = this.snap(p.x, p.z, p.size, false);
@@ -124,19 +128,95 @@ export class TableState extends EventTarget {
     this.emit('board', { board: this.board });
   }
 
+  // ---- fog of war -------------------------------------------------------------
+  // board.fog = { on, cells } where cells has one character per square,
+  // row by row from the top-left: '1' fogged, '0' revealed.
+
+  fogIndex(c, r) {
+    return r * this.board.cols + c;
+  }
+
+  isFogged(c, r) {
+    const f = this.board.fog;
+    if (!f?.on) return false;
+    if (c < 0 || r < 0 || c >= this.board.cols || r >= this.board.rows) return false;
+    return f.cells[this.fogIndex(c, r)] === '1';
+  }
+
+  // Square (column, row) under a point on the mat.
+  cellAt(x, z) {
+    return { c: Math.floor(x + this.board.cols / 2), r: Math.floor(z + this.board.rows / 2) };
+  }
+
+  // Is a piece entirely under fog? (A big piece shows if any square is clear.)
+  pieceFogged(p) {
+    if (!this.board.fog?.on) return false;
+    const c0 = Math.round(p.x - p.size / 2 + this.board.cols / 2);
+    const r0 = Math.round(p.z - p.size / 2 + this.board.rows / 2);
+    for (let c = c0; c < c0 + p.size; c++) {
+      for (let r = r0; r < r0 + p.size; r++) if (!this.isFogged(c, r)) return false;
+    }
+    return true;
+  }
+
+  setFogEnabled(on) {
+    if (!this.board.fog) this.board.fog = { on, cells: '1'.repeat(this.board.cols * this.board.rows) };
+    else this.board.fog.on = on;
+    this.emit('fog', { all: true });
+  }
+
+  fillFog(value) {
+    this.board.fog = { on: true, cells: (value ? '1' : '0').repeat(this.board.cols * this.board.rows) };
+    this.emit('fog', { all: true });
+  }
+
+  // Set a list of [c, r] squares to fogged (true) or revealed (false).
+  paintFog(squares, fogged) {
+    const f = this.board.fog;
+    if (!f) return;
+    const arr = f.cells.split('');
+    let changed = false;
+    const v = fogged ? '1' : '0';
+    for (const [c, r] of squares) {
+      if (c < 0 || r < 0 || c >= this.board.cols || r >= this.board.rows) continue;
+      const i = this.fogIndex(c, r);
+      if (arr[i] !== v) { arr[i] = v; changed = true; }
+    }
+    if (!changed) return;
+    f.cells = arr.join('');
+    this.emit('fog', {});
+  }
+
+  remapFog(oldBoard, newBoard) {
+    const f = oldBoard.fog;
+    const out = [];
+    const dc = Math.floor((newBoard.cols - oldBoard.cols) / 2);
+    const dr = Math.floor((newBoard.rows - oldBoard.rows) / 2);
+    for (let r = 0; r < newBoard.rows; r++) {
+      for (let c = 0; c < newBoard.cols; c++) {
+        const oc = c - dc;
+        const or = r - dr;
+        const inside = oc >= 0 && or >= 0 && oc < oldBoard.cols && or < oldBoard.rows;
+        out.push(inside ? f.cells[or * oldBoard.cols + oc] : '1');
+      }
+    }
+    return { on: f.on, cells: out.join('') };
+  }
+
   // ---- save / load ----------------------------------------------------------
 
   toJSON() {
     return {
       version: SCENE_VERSION,
-      board: { ...this.board },
+      board: { ...this.board, fog: this.board.fog ? { ...this.board.fog } : null },
       pieces: [...this.pieces.values()].map((p) => ({ ...p })),
     };
   }
 
   load(data) {
     if (!data || !Array.isArray(data.pieces)) throw new Error('Not a battle mat scene file');
-    this.board = { cols: 24, rows: 18, theme: 'grass', ...(data.board || {}) };
+    this.board = { cols: 24, rows: 18, theme: 'grass', fog: null, background: null, ...(data.board || {}) };
+    if (this.board.fog && this.board.fog.cells?.length !== this.board.cols * this.board.rows) this.board.fog = null;
     this.pieces = new Map();
     for (const p of data.pieces) {
       if (p && p.assetId) this.pieces.set(p.id || newId(), { ...p, id: p.id || newId() });

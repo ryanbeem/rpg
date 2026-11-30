@@ -8,6 +8,9 @@ import { DEMO_SCENE } from './demo.js';
 import { AssetLibrary } from './library.js';
 import { getAsset } from './assets.js';
 import { autoSettle } from './stacking.js';
+import { FogTool, MeasureTool, SHAPES, DIAGONAL_RULES } from './tools.js';
+import { roll, describe } from './dice.js';
+import { esc } from './ui.js';
 
 const $ = (sel) => document.querySelector(sel);
 const AUTOSAVE_KEY = 'rpgaid.autosave';
@@ -32,6 +35,7 @@ const state = new TableState();
 const container = $('#table');
 const board = new Board(container, state);
 const interaction = new Interaction({ state, board, container });
+board.backgroundTexture = (id) => library.mapTexture(id);
 const resettle = autoSettle(state, (id) => board.pieceHeight(id));
 const panels = new Panels({ state, board, interaction, library, toast });
 const themeSel = $('#board-theme');
@@ -126,6 +130,7 @@ const fileSafe = (s) => s.replace(/[^\w\- ]+/g, '').trim();
 $('#btn-export').addEventListener('click', async () => {
   const data = { name: sceneName, ...state.toJSON() };
   const custom = data.pieces.map((p) => p.assetId).filter((id) => getAsset(id).custom);
+  if (data.board.background) custom.push(data.board.background);
   if (custom.length) data.assets = await library.embed(custom);
   download(new Blob([JSON.stringify(data)], { type: 'application/json' }), `${fileSafe(sceneName) || 'scene'}.battlemat.json`);
 });
@@ -149,7 +154,12 @@ $('#file-import').addEventListener('change', async (e) => {
 
 // ---- imported assets ----------------------------------------------------------
 
-library.addEventListener('change', (e) => { board.refreshAsset(e.detail.id); resettle(); });
+library.addEventListener('change', (e) => {
+  if (e.detail.id && e.detail.id === state.board.background) board.buildMat();
+  if (e.detail.type !== 'loaded' || !library.records.get(e.detail.id)?.map) board.refreshAsset(e.detail.id);
+  resettle();
+  refreshMapMenu();
+});
 
 const progressEl = $('#import-progress');
 async function importAssets(files) {
@@ -226,6 +236,153 @@ for (const zone of [$('#library'), container]) {
     importAssets(e.dataTransfer.files);
   });
 }
+
+// ---- map tools ------------------------------------------------------------------
+
+const fogTool = new FogTool({ state });
+const measureTool = new MeasureTool({ state, board });
+interaction.tools = { fog: fogTool, measure: measureTool };
+const toolOptions = $('#tool-options');
+
+interaction.addEventListener('tool', (e) => {
+  const t = e.detail.tool;
+  for (const b of document.querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === t);
+  toolOptions.hidden = t === 'select';
+  toolOptions.dataset.tool = t;
+  if (t === 'fog') syncFogControls();
+});
+for (const b of document.querySelectorAll('#toolbar [data-tool]')) {
+  b.addEventListener('click', () => interaction.setTool(b.dataset.tool));
+}
+
+$('#measure-shape').innerHTML = Object.entries(SHAPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+$('#measure-rule').innerHTML = Object.entries(DIAGONAL_RULES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+const prefs = store.get('rpgaid.prefs', {});
+measureTool.rule = prefs.diagonals || 'five';
+$('#measure-rule').value = measureTool.rule;
+$('#measure-shape').addEventListener('change', (e) => { measureTool.shape = e.target.value; measureTool.clear(); });
+$('#measure-rule').addEventListener('change', (e) => {
+  measureTool.rule = e.target.value;
+  measureTool.clear();
+  store.set('rpgaid.prefs', { ...store.get('rpgaid.prefs', {}), diagonals: e.target.value });
+});
+
+function syncFogControls() {
+  $('#fog-on').checked = !!state.board.fog?.on;
+  $('#fog-reveal').classList.toggle('on', fogTool.mode === 'reveal');
+  $('#fog-hide').classList.toggle('on', fogTool.mode === 'hide');
+  $('#tool-fog').classList.toggle('has-fog', !!state.board.fog?.on);
+}
+state.addEventListener('fog', syncFogControls);
+state.addEventListener('reset', syncFogControls);
+$('#fog-on').addEventListener('change', (e) => { state.checkpoint(); state.setFogEnabled(e.target.checked); });
+$('#fog-reveal').addEventListener('click', () => { fogTool.mode = 'reveal'; syncFogControls(); });
+$('#fog-hide').addEventListener('click', () => { fogTool.mode = 'hide'; syncFogControls(); });
+$('#fog-brush').addEventListener('change', (e) => { fogTool.brush = Number(e.target.value); });
+$('#fog-clear').addEventListener('click', () => { state.checkpoint(); state.fillFog(false); toast('Fog cleared. Ctrl+Z to undo.'); });
+$('#fog-fill').addEventListener('click', () => { state.checkpoint(); state.fillFog(true); });
+syncFogControls();
+
+// ---- dice -------------------------------------------------------------------------
+
+const dicePanel = $('#dice-panel');
+const diceShow = $('#dice-show');
+let diceTimer;
+function toggleDice(open = dicePanel.hidden) {
+  dicePanel.hidden = !open;
+  $('#btn-dice').classList.toggle('on', open);
+  if (open) $('#dice-expr').focus();
+}
+function doRoll(expr) {
+  let result;
+  try {
+    result = roll(expr);
+  } catch (err) {
+    toast(err.message, 4000);
+    return;
+  }
+  const secret = $('#dice-secret').checked;
+  const detail = describe(result, esc);
+  const li = document.createElement('li');
+  li.innerHTML = `<span class="expr">${esc(expr)}</span> ${detail} <span class="total">${result.total}</span>${secret ? '<span class="secret">secret</span>' : ''}`;
+  const log = $('#dice-log');
+  log.prepend(li);
+  while (log.children.length > 30) log.lastChild.remove();
+  // big result on the map; secret rolls only show in the panel
+  if (!secret) {
+    diceShow.innerHTML = `<div class="who">${esc(expr)}</div><div class="big">${result.total}</div><div class="detail">${detail}</div>`;
+    diceShow.hidden = false;
+    diceShow.style.animation = 'none';
+    void diceShow.offsetWidth;
+    diceShow.style.animation = '';
+    clearTimeout(diceTimer);
+    diceTimer = setTimeout(() => { diceShow.hidden = true; }, 4500);
+  }
+}
+$('#btn-dice').addEventListener('click', () => toggleDice());
+$('#dice-close').addEventListener('click', () => toggleDice(false));
+for (const b of document.querySelectorAll('[data-roll]')) b.addEventListener('click', () => doRoll(b.dataset.roll));
+$('#dice-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const v = $('#dice-expr').value.trim();
+  if (v) doRoll(v);
+});
+window.addEventListener('keydown', (e) => {
+  const tag = e.target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key.toLowerCase() === 'r') { e.preventDefault(); toggleDice(); }
+});
+
+// ---- map picture ------------------------------------------------------------------
+
+const mapSel = $('#board-map');
+function refreshMapMenu() {
+  const mapSel = $('#board-map');
+  const maps = library.list().filter((r) => r.map).sort((a, b) => a.name.localeCompare(b.name));
+  mapSel.innerHTML = '<option value="">No map picture</option>'
+    + maps.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')
+    + '<option value="__upload">Add a map picture…</option>';
+  mapSel.value = state.board.background && maps.some((m) => m.id === state.board.background) ? state.board.background : '';
+}
+refreshMapMenu();
+state.addEventListener('reset', refreshMapMenu);
+
+async function useMap(id) {
+  if (id) await library.ensureLoaded(id);
+  state.checkpoint();
+  const patch = { background: id };
+  if (id) {
+    // match the board's shape to the picture, keeping its width
+    const rows = Math.max(4, Math.min(80, Math.round(state.board.cols / library.mapAspect(id))));
+    patch.rows = rows;
+  }
+  state.setBoard(patch);
+  syncBoardControls();
+  refreshMapMenu();
+  board.view3D();
+}
+
+mapSel.addEventListener('change', () => {
+  const v = mapSel.value;
+  if (v === '__upload') {
+    refreshMapMenu();
+    $('#map-file').click();
+    return;
+  }
+  useMap(v || null);
+});
+$('#map-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const rec = await library.importMapImage(file);
+    await useMap(rec.id);
+    toast('Map added. Change the columns and rows to line the grid up with the picture\'s own squares.', 7000);
+  } catch (err) {
+    toast(`Couldn't use that picture: ${err.message}`, 6000);
+  }
+});
 
 // ---- view & board -----------------------------------------------------------
 

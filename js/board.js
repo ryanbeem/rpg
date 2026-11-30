@@ -90,6 +90,7 @@ export class Board {
     state.addEventListener('remove', (e) => this.removePiece(e.detail.piece.id));
     state.addEventListener('reset', () => this.rebuild());
     state.addEventListener('board', () => { this.buildMat(); this.syncAll(); });
+    state.addEventListener('fog', () => this.updateFog());
 
     renderer.setAnimationLoop(() => this.render());
   }
@@ -101,9 +102,12 @@ export class Board {
     const t = BOARD_THEMES[theme] || BOARD_THEMES.grass;
     this.mat.clear();
 
+    const bgTexture = this.state.board.background && this.backgroundTexture?.(this.state.board.background);
     const surface = new THREE.Mesh(
       new THREE.PlaneGeometry(cols, rows),
-      new THREE.MeshStandardMaterial({ color: t.surface, roughness: 0.95 }),
+      new THREE.MeshStandardMaterial(bgTexture
+        ? { color: '#ffffff', map: bgTexture, roughness: 0.95 }
+        : { color: t.surface, roughness: 0.95 }),
     );
     surface.rotation.x = -Math.PI / 2;
     surface.receiveShadow = true;
@@ -141,6 +145,7 @@ export class Board {
     this.mat.add(border);
 
     this.ground.material.color.set(t.ground);
+    this.buildFog();
 
     const span = Math.max(cols, rows);
     this.sun.position.set(span * 0.35, span * 0.9, span * 0.55);
@@ -148,6 +153,56 @@ export class Board {
     sc.left = -span * 0.8; sc.right = span * 0.8; sc.top = span * 0.8; sc.bottom = -span * 0.8;
     sc.near = 1; sc.far = span * 3;
     sc.updateProjectionMatrix();
+  }
+
+  // ---- fog of war ------------------------------------------------------------
+  // One texel per square; the GM sees fog as a dark tint, players (TV mode)
+  // see it solid and pieces under it are not drawn.
+
+  buildFog() {
+    const { cols, rows } = this.state.board;
+    if (this.fogMesh) {
+      this.scene.remove(this.fogMesh);
+      this.fogMesh.geometry.dispose();
+      this.fogMesh.material.alphaMap?.dispose();
+      this.fogMesh.material.dispose();
+    }
+    const data = new Uint8Array(cols * rows * 4);
+    const tex = new THREE.DataTexture(data, cols, rows, THREE.RGBAFormat);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(cols, rows),
+      new THREE.MeshBasicMaterial({ color: '#07080a', alphaMap: tex, transparent: true, depthWrite: false }),
+    );
+    m.rotation.x = -Math.PI / 2;
+    m.position.y = 0.016;
+    m.renderOrder = 1;
+    this.fogMesh = m;
+    this.fogData = data;
+    this.scene.add(m);
+    this.updateFog();
+  }
+
+  updateFog() {
+    if (!this.fogMesh) return;
+    const { cols, rows, fog } = this.state.board;
+    const on = !!fog?.on;
+    this.fogMesh.visible = on;
+    if (on) {
+      const d = this.fogData;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          // texture row 0 is the bottom of the plane (the last board row)
+          const i = ((rows - 1 - r) * cols + c) * 4;
+          const v = fog.cells[r * cols + c] === '1' ? 255 : 0;
+          d[i] = d[i + 1] = d[i + 2] = d[i + 3] = v;
+        }
+      }
+      this.fogMesh.material.alphaMap.needsUpdate = true;
+      this.fogMesh.material.opacity = this.playerView ? 1 : 0.55;
+    }
+    this.syncAll();
   }
 
   setGridVisible(on) {
@@ -159,7 +214,7 @@ export class Board {
   setPlayerView(on) {
     this.playerView = on;
     this.selectionRing.material.visible = !on;
-    this.syncAll();
+    this.updateFog();
   }
 
   setNamesVisible(on) {
@@ -243,7 +298,7 @@ export class Board {
 
     this.setOpacity(root, piece.hidden ? 0.4 : 1);
     // On the players' screen (TV mode) hidden pieces are not drawn at all.
-    root.visible = !(piece.hidden && this.playerView);
+    root.visible = !((piece.hidden || this.state.pieceFogged(piece)) && this.playerView);
     // labels are drawn separately, so they need hiding too
     label.visible = root.visible && this.showNames && isCreature;
     if (this.selectedId === piece.id) this.placeRing(piece);
