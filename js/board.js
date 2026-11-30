@@ -1,0 +1,373 @@
+// The 3D table: renderer, camera, lights, the gridded mat, and the 3D objects
+// for every piece in the TableState.
+
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/CSS2DRenderer.js';
+import { BOARD_THEMES } from './state.js';
+import { buildAsset, getAsset, CREATURE_CATEGORIES } from './assets.js';
+
+const DEG = Math.PI / 180;
+
+export class Board {
+  constructor(container, state) {
+    this.container = container;
+    this.state = state;
+    this.showNames = true;
+    this.showGrid = true;
+    this.objects = new Map(); // piece id -> Object3D
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+    this.renderer = renderer;
+
+    const labels = new CSS2DRenderer();
+    labels.domElement.className = 'label-layer';
+    container.appendChild(labels.domElement);
+    this.labelRenderer = labels;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#15181d');
+    this.scene = scene;
+
+    const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 500);
+    this.camera = camera;
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.12;
+    controls.screenSpacePanning = false;
+    controls.maxPolarAngle = Math.PI * 0.47;
+    controls.minDistance = 3;
+    controls.maxDistance = 80;
+    controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+    controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+    this.controls = controls;
+
+    scene.add(new THREE.HemisphereLight('#dfe8ff', '#4a3f30', 1.4));
+    const sun = new THREE.DirectionalLight('#fff4e0', 2.2);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.02;
+    scene.add(sun, sun.target);
+    this.sun = sun;
+
+    this.ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(400, 400),
+      new THREE.MeshStandardMaterial({ color: '#2f3a28', roughness: 1 }),
+    );
+    this.ground.rotation.x = -Math.PI / 2;
+    this.ground.position.y = -0.02;
+    this.ground.receiveShadow = true;
+    scene.add(this.ground);
+
+    this.mat = new THREE.Group();
+    scene.add(this.mat);
+    this.pieceGroup = new THREE.Group();
+    scene.add(this.pieceGroup);
+
+    this.selectionRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.5, 0.58, 40),
+      new THREE.MeshBasicMaterial({ color: '#ffd24a', transparent: true, opacity: 0.95, depthWrite: false }),
+    );
+    this.selectionRing.rotation.x = -Math.PI / 2;
+    this.selectionRing.position.y = 0.02;
+    this.selectionRing.visible = false;
+    scene.add(this.selectionRing);
+
+    this.buildMat();
+    this.view3D();
+
+    new ResizeObserver(() => this.resize()).observe(container);
+    this.resize();
+
+    state.addEventListener('add', (e) => this.addPiece(e.detail.piece));
+    state.addEventListener('update', (e) => this.updatePiece(e.detail.piece));
+    state.addEventListener('remove', (e) => this.removePiece(e.detail.piece.id));
+    state.addEventListener('reset', () => this.rebuild());
+    state.addEventListener('board', () => { this.buildMat(); this.syncAll(); });
+
+    renderer.setAnimationLoop(() => this.render());
+  }
+
+  // ---- the mat --------------------------------------------------------------
+
+  buildMat() {
+    const { cols, rows, theme } = this.state.board;
+    const t = BOARD_THEMES[theme] || BOARD_THEMES.grass;
+    this.mat.clear();
+
+    const surface = new THREE.Mesh(
+      new THREE.PlaneGeometry(cols, rows),
+      new THREE.MeshStandardMaterial({ color: t.surface, roughness: 0.95 }),
+    );
+    surface.rotation.x = -Math.PI / 2;
+    surface.receiveShadow = true;
+    this.mat.add(surface);
+    // Some software renderers leave a hairline gap along the plane's diagonal;
+    // a matching plane just underneath hides it.
+    const under = new THREE.Mesh(new THREE.PlaneGeometry(cols, rows), new THREE.MeshBasicMaterial({ color: t.surface, side: THREE.DoubleSide }));
+    under.rotation.set(-Math.PI / 2, 0, 0);
+    under.scale.x = -1;
+    under.position.y = -0.004;
+    this.mat.add(under);
+
+    const pts = [];
+    const hx = cols / 2;
+    const hz = rows / 2;
+    for (let c = 0; c <= cols; c++) pts.push(-hx + c, 0, -hz, -hx + c, 0, hz);
+    for (let r = 0; r <= rows; r++) pts.push(-hx, 0, -hz + r, hx, 0, -hz + r);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const light = new THREE.Color(t.surface).getHSL({}).l > 0.6;
+    this.grid = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
+      color: '#000000', transparent: true, opacity: light ? 0.22 : 0.32,
+    }));
+    this.grid.position.y = 0.005;
+    this.grid.visible = this.showGrid;
+    this.mat.add(this.grid);
+
+    // raised border so the mat reads as a table
+    const border = new THREE.Mesh(
+      new THREE.BoxGeometry(cols + 0.4, 0.1, rows + 0.4),
+      new THREE.MeshStandardMaterial({ color: '#3b2a1c', roughness: 0.8 }),
+    );
+    border.position.y = -0.06;
+    border.receiveShadow = true;
+    this.mat.add(border);
+
+    this.ground.material.color.set(t.ground);
+
+    const span = Math.max(cols, rows);
+    this.sun.position.set(span * 0.35, span * 0.9, span * 0.55);
+    const sc = this.sun.shadow.camera;
+    sc.left = -span * 0.8; sc.right = span * 0.8; sc.top = span * 0.8; sc.bottom = -span * 0.8;
+    sc.near = 1; sc.far = span * 3;
+    sc.updateProjectionMatrix();
+  }
+
+  setGridVisible(on) {
+    this.showGrid = on;
+    if (this.grid) this.grid.visible = on;
+  }
+
+  // Player view hides GM-only pieces and the selection ring.
+  setPlayerView(on) {
+    this.playerView = on;
+    this.selectionRing.material.visible = !on;
+    this.syncAll();
+  }
+
+  setNamesVisible(on) {
+    this.showNames = on;
+    this.syncAll();
+  }
+
+  // ---- camera ---------------------------------------------------------------
+
+  view3D() {
+    const span = Math.max(this.state.board.cols, this.state.board.rows);
+    this.controls.target.set(0, 0, 0);
+    this.camera.position.set(0, span * 0.75, span * 0.85);
+    this.controls.update();
+  }
+
+  viewTop() {
+    const span = Math.max(this.state.board.cols, this.state.board.rows * 1.4);
+    this.controls.target.set(0, 0, 0);
+    this.camera.position.set(0, span * 1.25, 0.01);
+    this.controls.update();
+  }
+
+  focus(x, z) {
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    this.controls.target.set(x, 0, z);
+    this.camera.position.set(x, 0, z).add(offset);
+    this.controls.update();
+  }
+
+  resize() {
+    const w = this.container.clientWidth || 1;
+    const h = this.container.clientHeight || 1;
+    this.renderer.setSize(w, h);
+    this.labelRenderer.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  render() {
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+    this.labelRenderer.render(this.scene, this.camera);
+  }
+
+  // ---- pieces ---------------------------------------------------------------
+
+  addPiece(piece) {
+    const root = new THREE.Group();
+    root.userData.pieceId = piece.id;
+    const model = buildAsset(piece.assetId);
+    model.userData.pieceId = piece.id;
+    root.add(model);
+    root.userData.model = model;
+
+    const el = document.createElement('div');
+    el.className = 'piece-label';
+    const label = new CSS2DObject(el);
+    root.add(label);
+    root.userData.label = label;
+
+    this.pieceGroup.add(root);
+    this.objects.set(piece.id, root);
+    this.updatePiece(piece);
+  }
+
+  updatePiece(piece) {
+    const root = this.objects.get(piece.id);
+    if (!root) return;
+    const asset = getAsset(piece.assetId);
+    const scale = piece.size / asset.size;
+    root.position.set(piece.x, 0, piece.z);
+    root.rotation.y = (piece.rot || 0) * DEG;
+    root.userData.model.scale.setScalar(scale);
+
+    const label = root.userData.label;
+    const isCreature = CREATURE_CATEGORIES.has(asset.category);
+    label.element.textContent = piece.name;
+    label.element.classList.toggle('hidden-piece', !!piece.hidden);
+    label.position.set(0, (asset.labelHeight || this.modelHeight(root)) + 0.25, 0);
+
+    this.setOpacity(root, piece.hidden ? 0.4 : 1);
+    // On the players' screen (TV mode) hidden pieces are not drawn at all.
+    root.visible = !(piece.hidden && this.playerView);
+    // labels are drawn separately, so they need hiding too
+    label.visible = root.visible && this.showNames && isCreature;
+    if (this.selectedId === piece.id) this.placeRing(piece);
+  }
+
+  modelHeight(root) {
+    if (root.userData.height === undefined || root.userData.heightScale !== root.userData.model.scale.x) {
+      const rot = root.rotation.y;
+      root.rotation.y = 0;
+      root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(root.userData.model);
+      root.rotation.y = rot;
+      root.userData.height = box.max.y;
+      root.userData.heightScale = root.userData.model.scale.x;
+    }
+    return root.userData.height;
+  }
+
+  // Hidden pieces render see-through for the GM. Materials are shared between
+  // pieces, so a piece gets its own copies the first time it needs them.
+  setOpacity(root, opacity) {
+    if ((root.userData.opacity ?? 1) === opacity) return;
+    root.userData.opacity = opacity;
+    root.userData.model.traverse((o) => {
+      if (!o.isMesh) return;
+      if (!o.userData.ownMaterial) {
+        o.material = o.material.clone();
+        o.userData.ownMaterial = true;
+      }
+      o.material.transparent = opacity < 1;
+      o.material.opacity = opacity;
+      o.material.depthWrite = opacity >= 1;
+    });
+  }
+
+  removePiece(id) {
+    const root = this.objects.get(id);
+    if (!root) return;
+    root.userData.label.element.remove();
+    this.pieceGroup.remove(root);
+    this.objects.delete(id);
+    if (this.selectedId === id) this.select(null);
+  }
+
+  rebuild() {
+    for (const id of [...this.objects.keys()]) this.removePiece(id);
+    this.buildMat();
+    for (const p of this.state.pieces.values()) this.addPiece(p);
+    if (this.selectedId && !this.state.get(this.selectedId)) this.select(null);
+    else if (this.selectedId) this.select(this.selectedId);
+  }
+
+  syncAll() {
+    for (const p of this.state.pieces.values()) this.updatePiece(p);
+  }
+
+  select(id) {
+    this.selectedId = id;
+    const piece = id && this.state.get(id);
+    this.selectionRing.visible = !!piece;
+    if (piece) this.placeRing(piece);
+  }
+
+  placeRing(piece) {
+    this.selectionRing.position.x = piece.x;
+    this.selectionRing.position.z = piece.z;
+    this.selectionRing.scale.setScalar(piece.size * 0.95);
+  }
+
+  // ---- picking --------------------------------------------------------------
+
+  raycaster = new THREE.Raycaster();
+  plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+  setRay(clientX, clientY) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+  }
+
+  groundPoint(clientX, clientY) {
+    this.setRay(clientX, clientY);
+    const p = new THREE.Vector3();
+    return this.raycaster.ray.intersectPlane(this.plane, p) ? p : null;
+  }
+
+  pickPiece(clientX, clientY) {
+    this.setRay(clientX, clientY);
+    const hits = this.raycaster.intersectObjects(this.pieceGroup.children, true);
+    for (const h of hits) {
+      let o = h.object;
+      while (o && o.userData.pieceId === undefined) o = o.parent;
+      if (o) return o.userData.pieceId;
+    }
+    return null;
+  }
+
+  // ---- placement ghost ------------------------------------------------------
+
+  showGhost(assetId) {
+    this.hideGhost();
+    const g = buildAsset(assetId);
+    g.traverse((o) => {
+      if (o.isMesh) {
+        o.material = o.material.clone();
+        o.material.transparent = true;
+        o.material.opacity = 0.5;
+        o.material.depthWrite = false;
+        o.castShadow = false;
+      }
+    });
+    g.visible = false;
+    this.ghost = g;
+    this.scene.add(g);
+  }
+
+  moveGhost(x, z) {
+    if (!this.ghost) return;
+    this.ghost.visible = true;
+    this.ghost.position.set(x, 0, z);
+  }
+
+  hideGhost() {
+    if (this.ghost) this.scene.remove(this.ghost);
+    this.ghost = null;
+  }
+}
