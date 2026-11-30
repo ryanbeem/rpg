@@ -1,52 +1,25 @@
-// Side panels: asset library, the list of pieces on the table, and the
-// details panel for the selected piece.
+// Side panels: asset library, the list of pieces on the table, the details
+// panel for the selected piece, and the dialog for editing imported assets.
 
-import * as THREE from 'three';
-import { ASSETS, CATEGORIES, getAsset, buildAsset, CREATURE_CATEGORIES } from './assets.js';
+import { allAssets, categories, getAsset, buildAsset } from './assets.js';
+import { renderThumbnail } from './thumbs.js';
+import { IMAGE_STYLES } from './library.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
-function esc(s) {
+export function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-// Render a small picture of every asset once, for the library buttons.
-export function renderThumbnails(size = 112) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
-  renderer.setSize(size, size);
-  renderer.setPixelRatio(1);
-  const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight('#ffffff', '#555048', 1.6));
-  const sun = new THREE.DirectionalLight('#ffffff', 2);
-  sun.position.set(3, 5, 4);
-  scene.add(sun);
-  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
-  const out = new Map();
-  for (const asset of ASSETS) {
-    const obj = buildAsset(asset.id);
-    obj.rotation.y = -0.5;
-    scene.add(obj);
-    const box = new THREE.Box3().setFromObject(obj);
-    const sphere = box.getBoundingSphere(new THREE.Sphere());
-    const dist = sphere.radius / Math.sin((camera.fov * Math.PI) / 360) * 0.8;
-    const dir = new THREE.Vector3(0, 0.55, 1).normalize();
-    camera.position.copy(sphere.center).addScaledVector(dir, dist);
-    camera.lookAt(sphere.center);
-    renderer.render(scene, camera);
-    out.set(asset.id, renderer.domElement.toDataURL('image/png'));
-    scene.remove(obj);
-  }
-  renderer.dispose();
-  renderer.forceContextLoss?.();
-  return out;
-}
-
-export class Panels {
-  constructor({ state, board, interaction }) {
+export class Panels extends EventTarget {
+  constructor({ state, board, interaction, library, toast }) {
+    super();
     this.state = state;
     this.board = board;
     this.ix = interaction;
-    this.thumbs = new Map();
+    this.library = library;
+    this.toast = toast;
+    this.thumbs = new Map(); // built-in asset id -> data URL
 
     this.libList = $('#lib-list');
     this.libSearch = $('#lib-search');
@@ -57,19 +30,28 @@ export class Panels {
     this.libSearch.addEventListener('input', () => this.renderLibrary());
     this.pieceFilter.addEventListener('input', () => this.renderPieceList());
 
-    try { this.thumbs = renderThumbnails(); } catch (err) { console.warn('Thumbnails failed', err); }
+    try {
+      for (const a of allAssets()) if (a.builtin) this.thumbs.set(a.id, renderThumbnail(buildAsset(a.id)));
+    } catch (err) {
+      console.warn('Thumbnails failed', err);
+    }
     this.renderLibrary();
     this.renderPieceList();
     this.renderInspector();
 
     state.addEventListener('change', () => this.schedule());
     interaction.addEventListener('select', () => { this.renderPieceList(); this.renderInspector(); });
-    interaction.addEventListener('placing', (e) => {
-      for (const b of this.libList.querySelectorAll('.asset')) {
-        b.classList.toggle('armed', b.dataset.asset === e.detail.assetId);
-      }
+    interaction.addEventListener('placing', () => this.markArmed());
+    library.addEventListener('change', (e) => {
+      if (e.detail.type !== 'loaded') { this.renderLibrary(); this.schedule(); }
     });
     this.bindInspector();
+    this.bindAssetDialog();
+  }
+
+  thumb(assetId) {
+    const a = getAsset(assetId);
+    return a.thumb || this.thumbs.get(assetId) || '';
   }
 
   // Batch redraws of the panels to once per frame while dragging.
@@ -86,16 +68,25 @@ export class Panels {
 
   renderLibrary() {
     const q = this.libSearch.value.trim().toLowerCase();
+    const assets = allAssets();
+    const matches = (a) => !q || [a.name, a.category, ...(a.tags || [])].some((s) => String(s).toLowerCase().includes(q));
     const parts = [];
-    for (const cat of CATEGORIES) {
-      const items = ASSETS.filter((a) => a.category === cat && (!q || a.name.toLowerCase().includes(q) || cat.toLowerCase().includes(q)));
+    for (const cat of categories()) {
+      const items = assets.filter((a) => a.category === cat && matches(a));
       if (!items.length) continue;
-      parts.push(`<h3>${esc(cat)}</h3><div class="asset-grid">`);
+      items.sort((a, b) => (a.builtin ? 0 : a.name.localeCompare(b.name, undefined, { numeric: true })));
+      const own = items.every((a) => a.custom);
+      parts.push(`<h3 data-cat="${esc(cat)}"><span class="cat-name" title="${esc(cat)}">${esc(cat)}</span> <span class="count">${items.length}</span>${own ? `
+        <button class="cat-btn" data-cat-rename title="Rename this category">Rename</button>
+        <button class="cat-btn danger" data-cat-delete title="Delete every asset in this category">Delete all</button>` : ''}</h3><div class="asset-grid">`);
       for (const a of items) {
-        const img = this.thumbs.get(a.id);
-        parts.push(`<button class="asset" draggable="true" data-asset="${a.id}" title="${esc(a.name)}: drag onto the map, or click then click the map">
-          ${img ? `<img src="${img}" alt="" draggable="false">` : '<span class="noimg"></span>'}
-          <span>${esc(a.name)}</span></button>`);
+        const img = this.thumb(a.id);
+        parts.push(`<div class="asset-cell">
+          <button class="asset" draggable="true" data-asset="${esc(a.id)}" title="${esc(a.name)}: drag onto the map, or click then click the map">
+            ${img ? `<img src="${img}" alt="" draggable="false">` : '<span class="noimg"></span>'}
+            <span>${esc(a.name)}</span></button>
+          ${a.custom ? `<button class="asset-edit" data-edit="${esc(a.id)}" title="Edit ${esc(a.name)}" aria-label="Edit ${esc(a.name)}">✎</button>` : ''}
+        </div>`);
       }
       parts.push('</div>');
     }
@@ -112,6 +103,31 @@ export class Panels {
         else this.ix.startPlacing(b.dataset.asset, e.shiftKey);
       });
     }
+    for (const b of this.libList.querySelectorAll('[data-cat-rename]')) {
+      b.addEventListener('click', async () => {
+        const from = b.closest('h3').dataset.cat;
+        const to = window.prompt(`New name for "${from}"`, from)?.trim();
+        if (to && to !== from) await this.library.renameCategory(from, to);
+      });
+    }
+    for (const b of this.libList.querySelectorAll('[data-cat-delete]')) {
+      b.addEventListener('click', async () => {
+        const cat = b.closest('h3').dataset.cat;
+        const n = allAssets().filter((a) => a.category === cat).length;
+        if (!window.confirm(`Delete all ${n} assets in "${cat}" from your library? Pieces on the table that use them will show as grey boxes.`)) return;
+        await this.library.removeCategory(cat);
+        this.toast(`Deleted "${cat}"`);
+      });
+    }
+    for (const b of this.libList.querySelectorAll('.asset-edit')) {
+      b.addEventListener('click', () => this.openAssetDialog(b.dataset.edit));
+    }
+    this.markArmed();
+  }
+
+  markArmed() {
+    const armed = this.ix.placing?.assetId;
+    for (const b of this.libList.querySelectorAll('.asset')) b.classList.toggle('armed', b.dataset.asset === armed);
   }
 
   // ---- pieces on the table ----------------------------------------------------
@@ -119,7 +135,7 @@ export class Panels {
   renderPieceList() {
     const q = this.pieceFilter.value.trim().toLowerCase();
     const pieces = [...this.state.pieces.values()];
-    const rank = (p) => (CREATURE_CATEGORIES.has(getAsset(p.assetId).category) ? 0 : 1);
+    const rank = (p) => (getAsset(p.assetId).creature ? 0 : 1);
     pieces.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { numeric: true }));
     $('#piece-count').textContent = pieces.length;
 
@@ -130,9 +146,9 @@ export class Panels {
     }
     this.pieceList.innerHTML = shown.map((p) => {
       const a = getAsset(p.assetId);
-      const img = this.thumbs.get(p.assetId);
-      return `<li data-id="${p.id}" class="${p.id === this.ix.selectedId ? 'selected' : ''} ${p.hidden ? 'is-hidden' : ''}">
-        ${img ? `<img src="${img}" alt="">` : ''}
+      const img = this.thumb(p.assetId);
+      return `<li data-id="${esc(p.id)}" class="${p.id === this.ix.selectedId ? 'selected' : ''} ${p.hidden ? 'is-hidden' : ''}">
+        ${img ? `<img src="${img}" alt="">` : '<span class="noimg"></span>'}
         <span class="pname">${esc(p.name)}<small>${esc(a.name)} · ${this.state.cellLabel(p.x, p.z, p.size)}</small></span>
         <span class="owner ${p.owner === 'GM' ? 'gm' : p.owner === 'Everyone' ? 'pub' : 'player'}">${esc(p.owner || 'GM')}</span>
         ${p.hidden ? '<span class="hid" title="Hidden from players">hidden</span>' : ''}
@@ -168,11 +184,15 @@ export class Panels {
     if (active !== f.name) f.name.value = piece.name;
     if (active !== f.owner) f.owner.value = piece.owner;
     if (active !== f.notes) f.notes.value = piece.notes || '';
+    if (![...f.size.options].some((o) => o.value === String(piece.size))) {
+      f.size.add(new Option(`${piece.size} × ${piece.size}`, String(piece.size)));
+    }
     f.size.value = String(piece.size);
     f.hidden.checked = !!piece.hidden;
     $('#insp-asset').textContent = `${a.name} · ${this.state.cellLabel(piece.x, piece.z, piece.size)}`;
     $('#insp-facing').textContent = facingText(piece.rot);
     $('#insp-facing-arrow').style.transform = `rotate(${-piece.rot}deg)`;
+    $('#insp-edit-asset').hidden = !a.custom;
 
     // suggest owners already used on this table
     const owners = new Set(['GM', 'Everyone']);
@@ -222,6 +242,95 @@ export class Panels {
       const p = this.state.get(id());
       if (p) this.board.focus(p.x, p.z);
     });
+    $('#insp-edit-asset').addEventListener('click', () => {
+      const p = this.state.get(id());
+      if (p) this.openAssetDialog(p.assetId);
+    });
+  }
+
+  // ---- edit an imported asset -----------------------------------------------------
+
+  bindAssetDialog() {
+    const d = $('#asset-dialog');
+    this.assetDialog = d;
+    const f = {
+      name: $('#ad-name'),
+      category: $('#ad-category'),
+      tags: $('#ad-tags'),
+      size: $('#ad-size'),
+      scale: $('#ad-scale'),
+      turn: $('#ad-turn'),
+      creature: $('#ad-creature'),
+      accent: $('#ad-accent'),
+      style: $('#ad-style'),
+    };
+    this.adForm = f;
+    $('#ad-style').innerHTML = Object.entries(IMAGE_STYLES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+
+    const preview = () => {
+      if (!this.editingAsset) return;
+      $('#ad-preview').src = this.library.previewThumb(this.editingAsset, this.readAssetForm()) || '';
+      $('#ad-scale-value').textContent = `${Math.round(Number(f.scale.value) * 100)}%`;
+    };
+    for (const el of Object.values(f)) el.addEventListener('input', preview);
+
+    $('#ad-cancel').addEventListener('click', () => d.close());
+    $('#ad-save').addEventListener('click', async () => {
+      const id = this.editingAsset;
+      d.close();
+      await this.library.update(id, this.readAssetForm());
+      this.toast('Asset updated');
+    });
+    $('#ad-delete').addEventListener('click', async () => {
+      const id = this.editingAsset;
+      const a = getAsset(id);
+      const used = [...this.state.pieces.values()].filter((p) => p.assetId === id).length;
+      const msg = used
+        ? `Delete "${a.name}" from your library? ${used} piece${used > 1 ? 's' : ''} on the table use${used > 1 ? '' : 's'} it and will show as a grey box.`
+        : `Delete "${a.name}" from your library?`;
+      if (!window.confirm(msg)) return;
+      d.close();
+      await this.library.remove(id);
+      this.toast(`Deleted "${a.name}"`);
+    });
+  }
+
+  readAssetForm() {
+    const f = this.adForm;
+    return {
+      name: f.name.value.trim() || 'Asset',
+      category: f.category.value.trim() || 'My assets',
+      tags: f.tags.value.split(',').map((t) => t.trim()).filter(Boolean),
+      size: Number(f.size.value) || 1,
+      scale: Number(f.scale.value) || 1,
+      turn: Number(f.turn.value) || 0,
+      creature: f.creature.checked,
+      accent: f.accent.value,
+      style: f.style.value,
+    };
+  }
+
+  async openAssetDialog(id) {
+    const rec = this.library.records.get(id);
+    if (!rec) return;
+    this.editingAsset = id;
+    const f = this.adForm;
+    f.name.value = rec.name;
+    f.category.value = rec.category;
+    f.tags.value = (rec.tags || []).join(', ');
+    f.size.value = String(rec.size);
+    f.scale.value = String(rec.scale || 1);
+    f.turn.value = String(rec.turn || 0);
+    f.creature.checked = !!rec.creature;
+    f.accent.value = rec.accent || '#d9a441';
+    f.style.value = rec.style || 'standee';
+    $('#ad-category-options').innerHTML = categories().map((c) => `<option value="${esc(c)}">`).join('');
+    this.assetDialog.classList.toggle('is-image', rec.kind === 'image');
+    $('#ad-preview').src = rec.thumb || '';
+    $('#ad-scale-value').textContent = `${Math.round((rec.scale || 1) * 100)}%`;
+    this.assetDialog.showModal();
+    await this.library.ensureLoaded(id);
+    $('#ad-preview').src = this.library.previewThumb(id, this.readAssetForm()) || rec.thumb || '';
   }
 }
 

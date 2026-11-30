@@ -411,22 +411,55 @@ export const ASSETS = [
   { id: 'prop-chest', name: 'Treasure chest', category: 'Props', size: 1, build: chest },
 ];
 
-export const CATEGORIES = ['Heroes', 'Monsters', 'Animals', 'Buildings', 'Terrain', 'Props'];
+export const BUILTIN_CATEGORIES = ['Heroes', 'Monsters', 'Animals', 'Buildings', 'Terrain', 'Props'];
 export const CREATURE_CATEGORIES = new Set(['Heroes', 'Monsters', 'Animals']);
+for (const a of ASSETS) a.builtin = true;
 
-export const ASSET_BY_ID = new Map(ASSETS.map((a) => [a.id, a]));
+// ---- registry -----------------------------------------------------------------
+// Built-in assets plus anything imported (see library.js). Imported assets are
+// added and removed at runtime, so read the list through these functions.
+
+const registry = new Map(ASSETS.map((a) => [a.id, a]));
+
+export function allAssets() {
+  return [...registry.values()];
+}
+
+export function registerAsset(def) {
+  registry.set(def.id, def);
+}
+
+export function unregisterAsset(id) {
+  registry.delete(id);
+}
+
+// Categories in display order: the built-in ones first, then imported ones A-Z.
+export function categories() {
+  const extra = new Set();
+  for (const a of registry.values()) if (!BUILTIN_CATEGORIES.includes(a.category)) extra.add(a.category);
+  return [...BUILTIN_CATEGORIES, ...[...extra].sort((a, b) => a.localeCompare(b))];
+}
+
+// Does this asset stand on a round base with a facing arrow?
+export function isCreature(asset) {
+  return !!asset.creature;
+}
 
 // Placeholder used when a scene names an asset this library does not have.
-const missing = { id: 'missing', name: 'Unknown asset', category: 'Props', size: 1, build: () => group(part(box(0.6, 0.6, 0.6), '#ff00ff', { y: 0.3 })) };
+const missing = { id: 'missing', name: 'Missing asset', category: 'Props', size: 1, build: () => group(part(box(0.6, 0.6, 0.6), '#ff00ff', { y: 0.3 })) };
+
+export function hasAsset(id) {
+  return registry.has(id);
+}
 
 export function getAsset(id) {
-  return ASSET_BY_ID.get(id) || missing;
+  return registry.get(id) || missing;
 }
 
 export function buildAsset(id) {
   const asset = getAsset(id);
   const g = new THREE.Group();
   g.add(asset.build());
-  if (asset.creature) g.add(base(asset.size, asset.accent));
+  if (asset.creature) g.add(base(asset.size, asset.accent || '#d9a441'));
   return g;
 }
