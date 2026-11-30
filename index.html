@@ -30,6 +30,13 @@
       <input id="file-import" type="file" accept=".json,application/json" hidden>
     </div>
 
+    <div class="group tools" role="group" aria-label="Tools">
+      <button id="tool-select" data-tool="select" class="on" title="Select and move pieces (V)">Move</button>
+      <button id="tool-measure" data-tool="measure" title="Measure distances and spell areas (M)">Measure</button>
+      <button id="tool-fog" data-tool="fog" title="Paint fog of war (F)">Fog</button>
+      <button id="btn-dice" title="Dice roller (R)">Dice</button>
+    </div>
+
     <div class="group" aria-label="View">
       <button id="btn-3d" title="Angled 3D view">3D</button>
       <button id="btn-top" title="Straight-down view">Top</button>
@@ -39,6 +46,8 @@
 
     <div class="group" aria-label="Board">
       <select id="board-theme" aria-label="Board surface"></select>
+      <select id="board-map" aria-label="Map picture under the grid" title="Put a map picture under the grid"></select>
+      <input id="map-file" type="file" accept="image/*" hidden>
       <label class="size">
         <input id="board-cols" type="number" min="4" max="80" aria-label="Columns"> ×
         <input id="board-rows" type="number" min="4" max="80" aria-label="Rows">
@@ -73,6 +82,47 @@
       <div class="overlay-ui status"><span id="hover-cell"></span></div>
       <div id="placing-hint" class="overlay-ui placing-hint" hidden>Click the map to place · Shift-click to keep placing · Esc to stop</div>
       <button id="btn-tv-exit" class="overlay-ui" title="Leave TV mode">Exit TV mode</button>
+
+      <div id="tool-options" class="overlay-ui tool-options" hidden>
+        <div class="opts" data-for="measure">
+          <select id="measure-shape" aria-label="Shape"></select>
+          <select id="measure-rule" aria-label="How diagonals count"></select>
+          <span class="muted">Drag on the map · Esc to finish</span>
+        </div>
+        <div class="opts" data-for="fog">
+          <label class="check"><input id="fog-on" type="checkbox"> Fog on</label>
+          <span class="seg" role="group" aria-label="Brush">
+            <button id="fog-reveal" class="on" title="Drag to clear fog">Reveal</button>
+            <button id="fog-hide" title="Drag to add fog">Hide</button>
+          </span>
+          <select id="fog-brush" aria-label="Brush size">
+            <option value="1">1 square</option><option value="3">3 squares</option><option value="5">5 squares</option><option value="9">9 squares</option>
+          </select>
+          <button id="fog-clear" title="Remove all fog">Reveal all</button>
+          <button id="fog-fill" title="Cover the whole map">Cover all</button>
+        </div>
+      </div>
+
+      <div id="dice-panel" class="overlay-ui dice-panel" hidden>
+        <div class="dice-head">
+          <strong>Dice</strong>
+          <label class="check" title="Secret rolls are not shown in TV mode"><input id="dice-secret" type="checkbox"> Secret</label>
+          <button id="dice-close" class="small" aria-label="Close dice">×</button>
+        </div>
+        <div class="dice-buttons">
+          <button data-roll="d4">d4</button><button data-roll="d6">d6</button><button data-roll="d8">d8</button>
+          <button data-roll="d10">d10</button><button data-roll="d12">d12</button><button data-roll="d20">d20</button>
+          <button data-roll="d100">d100</button>
+          <button data-roll="2d20kh1" title="Roll two d20, keep the higher">Adv</button>
+          <button data-roll="2d20kl1" title="Roll two d20, keep the lower">Dis</button>
+        </div>
+        <form id="dice-form" class="dice-form">
+          <input id="dice-expr" type="text" placeholder="e.g. 2d6+3, 4d6kh3" aria-label="Dice to roll" spellcheck="false" autocomplete="off">
+          <button type="submit" class="accent">Roll</button>
+        </form>
+        <ol id="dice-log" class="dice-log"></ol>
+      </div>
+      <div id="dice-show" class="dice-show" aria-live="polite" hidden></div>
     </section>
 
     <aside id="sidebar" class="panel">
@@ -185,6 +235,10 @@
       <tr><th>Pan</th><td>Drag empty space</td></tr>
       <tr><th>Rotate view</th><td>Right-drag (two fingers on touch)</td></tr>
       <tr><th>Zoom</th><td>Mouse wheel or pinch</td></tr>
+      <tr><th>Measure</th><td><kbd>M</kbd>, then drag on the map. Pick a ruler, circle, cone or square for spell areas.</td></tr>
+      <tr><th>Fog of war</th><td><kbd>F</kbd>, then drag to reveal or hide squares (hold <kbd>Alt</kbd> to do the opposite). The TV shows fog as solid black and hides pieces under it.</td></tr>
+      <tr><th>Dice</th><td><kbd>R</kbd> opens the roller. Type things like <code>2d6+3</code> or <code>4d6kh3</code>.</td></tr>
+      <tr><th>Back to moving pieces</th><td><kbd>V</kbd> or <kbd>Esc</kbd></td></tr>
     </table>
     <h3>Your own assets</h3>
     <p>Click <b>+ Import</b> in the library, or drop files onto it. You can bring in 3D models (<code>.glb</code>, <code>.gltf</code>,

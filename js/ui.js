@@ -68,7 +68,7 @@ export class Panels extends EventTarget {
 
   renderLibrary() {
     const q = this.libSearch.value.trim().toLowerCase();
-    const assets = allAssets();
+    const assets = allAssets().filter((a) => !a.map);
     const matches = (a) => !q || [a.name, a.category, ...(a.tags || [])].some((s) => String(s).toLowerCase().includes(q));
     const parts = [];
     for (const cat of categories()) {

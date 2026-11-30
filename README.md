@@ -21,6 +21,18 @@ terrain from the library, and move them around as the game goes.
 - **Saving**: the scene saves automatically in the browser. Named scenes can
   be saved and reopened, and exported to or imported from a `.json` file.
 - Undo and redo for every change.
+- **Table tools** (step 4):
+  - **Fog of war** (`F`): paint squares hidden or revealed. The GM sees a dark
+    tint; in TV mode fog is solid black and pieces under it aren't drawn.
+  - **Measuring** (`M`): ruler, plus circle, cone and square spell areas with
+    the squares they cover highlighted. Diagonals count 5 ft, 5/10 ft, or
+    exact distance.
+  - **Map pictures**: put a picture (for example a downloaded battle map)
+    under the grid from the board menu. Set columns and rows to match the
+    map's own squares.
+  - **Dice** (`R`): d4 to d100, advantage and disadvantage, or any expression
+    like `2d6+3` or `4d6kh3`. Results show big on the map (and on the TV)
+    unless marked secret.
 - **Solid pieces**: tick "Solid" on a piece (crates, barrels, chests, walls
   and rocks start solid) and anything moved onto it stands on top instead of
   sharing its space. Stacks settle back down when a piece underneath moves.
@@ -65,6 +77,8 @@ names, categories, sizes and settings, so it imports exactly as it was.
 | `js/library.js` | Importing, storing (IndexedDB), editing and exporting your own assets |
 | `js/thumbs.js` | Library thumbnails |
 | `js/stacking.js` | Solid pieces and stacking |
+| `js/tools.js` | Fog brush and measuring tool |
+| `js/dice.js` | Dice expressions and rolling |
 | `js/board.js` | The 3D scene: camera, lights, mat, and drawing the pieces |
 | `js/interaction.js` | Mouse, touch and keyboard |
 | `js/ui.js` | Library, piece list and the selected-piece panel |
@@ -80,6 +94,6 @@ online tables, permissions, chat) only need to sync that object.
 
 1. ~~Table prototype~~
 2. ~~Asset library and imports~~
-3. Online play: room codes, GM / public / player-owned assets, public and private chat, voice
-4. Table tools: fog of war, measuring, map backgrounds, dice
+3. Online play (paused; Discord for now): room codes, GM / public / player-owned assets, public and private chat, voice
+4. ~~Table tools: fog of war, measuring, map backgrounds, dice~~
 5. Later: character sheets with stats and status effects

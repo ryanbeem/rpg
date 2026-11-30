@@ -24,6 +24,9 @@ export class Interaction extends EventTarget {
     this.placing = null; // { assetId, repeat }
     this.drag = null;
     this.down = null;
+    this.tool = 'select'; // or a key of this.tools
+    this.tools = {}; // name -> tool with down/move/up (see tools.js)
+    this.toolDrag = null;
 
     // Capture on the container so we see the event before the camera controls
     // on the canvas, and can keep them from panning while a piece is dragged.
@@ -63,6 +66,7 @@ export class Interaction extends EventTarget {
   // ---- placing new pieces ---------------------------------------------------
 
   startPlacing(assetId, repeat = false) {
+    if (this.tool !== 'select') this.setTool('select');
     this.placing = { assetId, repeat };
     this.board.showGhost(assetId);
     this.container.classList.add('placing');
@@ -102,6 +106,17 @@ export class Interaction extends EventTarget {
     this.down = { x: e.clientX, y: e.clientY, button: e.button };
     if (e.button !== 0 || this.placing) return;
 
+    const tool = this.tools[this.tool];
+    if (tool) {
+      const p = this.board.groundPoint(e.clientX, e.clientY);
+      if (!p || !this.inBoard(p)) return; // outside the mat: pan as usual
+      e.stopPropagation();
+      this.toolDrag = { pointerId: e.pointerId };
+      this.container.setPointerCapture(e.pointerId);
+      tool.down(p, e);
+      return;
+    }
+
     const id = this.board.pickPiece(e.clientX, e.clientY);
     if (!id) return;
     const piece = this.state.get(id);
@@ -122,6 +137,11 @@ export class Interaction extends EventTarget {
   onMove(e) {
     const p = this.board.groundPoint(e.clientX, e.clientY);
     if (p) this.dispatchEvent(new CustomEvent('hover', { detail: { label: this.inBoard(p) ? this.state.cellLabel(p.x, p.z) : '' } }));
+
+    if (this.toolDrag && p) {
+      this.tools[this.tool]?.move(this.clampToBoard(p), e);
+      return;
+    }
 
     if (this.placing && p) {
       const asset = getAsset(this.placing.assetId);
@@ -154,6 +174,12 @@ export class Interaction extends EventTarget {
   onUp(e, cancelled = false) {
     const down = this.down;
     this.down = null;
+    if (this.toolDrag) {
+      if (this.container.hasPointerCapture?.(this.toolDrag.pointerId)) this.container.releasePointerCapture(this.toolDrag.pointerId);
+      this.toolDrag = null;
+      this.tools[this.tool]?.up();
+      return;
+    }
     if (this.drag) {
       if (this.container.hasPointerCapture?.(this.drag.pointerId)) this.container.releasePointerCapture(this.drag.pointerId);
       this.drag = null;
@@ -174,6 +200,22 @@ export class Interaction extends EventTarget {
       return;
     }
     this.select(null);
+  }
+
+  clampToBoard(p) {
+    const { cols, rows } = this.state.board;
+    p.x = Math.max(-cols / 2 + 0.01, Math.min(cols / 2 - 0.01, p.x));
+    p.z = Math.max(-rows / 2 + 0.01, Math.min(rows / 2 - 0.01, p.z));
+    return p;
+  }
+
+  setTool(name) {
+    if (this.tool === name) return;
+    this.tools[this.tool]?.clear?.();
+    this.tool = name;
+    if (this.placing) this.stopPlacing();
+    this.container.dataset.tool = name;
+    this.dispatchEvent(new CustomEvent('tool', { detail: { tool: name } }));
   }
 
   inBoard(p) {
@@ -241,8 +283,13 @@ export class Interaction extends EventTarget {
 
     switch (k) {
       case 'escape':
-        if (this.placing) this.stopPlacing(); else this.select(null);
+        if (this.placing) this.stopPlacing();
+        else if (this.tool !== 'select') this.setTool('select');
+        else this.select(null);
         break;
+      case 'v': this.setTool('select'); break;
+      case 'm': this.setTool(this.tool === 'measure' ? 'select' : 'measure'); break;
+      case 'f': this.setTool(this.tool === 'fog' ? 'select' : 'fog'); break;
       case 'q': this.rotateSelected(45); break;
       case 'e': this.rotateSelected(-45); break;
       case 'delete':

@@ -201,6 +201,7 @@ export class AssetLibrary extends EventTarget {
       accent: rec.accent,
       tags: rec.tags || [],
       thumb: rec.thumb,
+      map: !!rec.map,
       custom: true,
       kind: rec.kind,
       build: () => this.build(rec.id),
@@ -380,6 +381,7 @@ export class AssetLibrary extends EventTarget {
       style: meta.style || 'standee',
       scale: Number(meta.scale) || 1,
       turn: Number(meta.turn) || 0,
+      map: !!meta.map,
       created: Date.now(),
     };
     if (isImage) {
@@ -399,6 +401,26 @@ export class AssetLibrary extends EventTarget {
     await this.save(rec);
     this.emitChange(rec.id, 'add');
     return rec;
+  }
+
+  // A picture to lay under the grid as the map. Kept with your assets, but not
+  // listed in the library.
+  async importMapImage(file) {
+    if (!this.db) throw new Error('This browser is blocking storage, so map pictures cannot be kept.');
+    const entry = { path: file.name, data: new Uint8Array(await file.arrayBuffer()) };
+    return this.createRecord(entry, [entry], { category: 'Map pictures', map: true, style: 'tile', creature: false });
+  }
+
+  // The loaded picture of a map, or null while it is still loading.
+  mapTexture(id) {
+    const t = this.templates.get(id);
+    if (t?.texture) return t.texture;
+    if (this.records.has(id)) this.ensureLoaded(id);
+    return null;
+  }
+
+  mapAspect(id) {
+    return this.templates.get(id)?.aspect || 1;
   }
 
   // ---- editing ---------------------------------------------------------------------
