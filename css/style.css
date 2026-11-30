@@ -15,6 +15,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 html, body {
   margin: 0;
@@ -98,6 +99,36 @@ main {
 .asset img, .asset .noimg { width: 56px; height: 56px; display: block; }
 .asset.armed { border-color: var(--accent); background: #3a3020; }
 
+button.small { padding: 2px 8px; font-size: 12px; }
+button.linkish { background: none; border: 0; color: var(--accent); padding: 8px 0 0; font-size: 12px; text-decoration: underline; }
+.lib-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.lib-head h2 { margin: 0 auto 0 0; }
+.panel h3 { display: flex; align-items: center; gap: 4px; }
+.panel h3 .cat-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-btn { margin-left: auto; padding: 0 6px; font-size: 11px; font-weight: 400; opacity: 0; transition: opacity .15s; }
+.cat-btn + .cat-btn { margin-left: 0; }
+.panel h3:hover .cat-btn, .cat-btn:focus-visible { opacity: 1; }
+@media (hover: none) { .cat-btn { opacity: .85; } }
+.panel h3 .count { font-weight: 400; color: var(--muted); background: none; padding: 0 2px; }
+.asset-cell { position: relative; display: flex; }
+.asset-cell .asset { flex: 1; min-width: 0; }
+.asset-cell .asset span { overflow: hidden; text-overflow: ellipsis; max-width: 100%; white-space: nowrap; }
+.asset-edit {
+  position: absolute; top: 2px; right: 2px;
+  padding: 0 5px; font-size: 12px; line-height: 18px;
+  opacity: 0; transition: opacity .15s;
+}
+.asset-cell:hover .asset-edit, .asset-edit:focus-visible { opacity: 1; }
+@media (hover: none) { .asset-edit { opacity: .85; } }
+.import-progress { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); margin: 8px 0; }
+.import-progress progress { width: 100%; accent-color: var(--accent); }
+#library.drop-target { outline: 2px dashed var(--accent); outline-offset: -6px; background: #231f17; }
+#table.drop-target::after {
+  content: 'Drop to import into your library'; position: absolute; inset: 12px;
+  border: 2px dashed var(--accent); border-radius: 12px; display: grid; place-items: center;
+  background: rgba(20, 18, 12, .55); color: var(--accent); font-size: 18px; pointer-events: none; z-index: 3;
+}
+
 /* ---- table ---- */
 
 #table { position: relative; min-width: 0; min-height: 0; overflow: hidden; touch-action: none; }
@@ -178,6 +209,7 @@ body.tv .status { display: none; }
   position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px);
   background: #2d323b; border: 1px solid var(--line); border-radius: 8px;
   padding: 8px 14px; opacity: 0; transition: .2s; pointer-events: none; z-index: 10;
+  max-width: min(90vw, 680px);
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
@@ -186,6 +218,24 @@ dialog {
   border: 1px solid var(--line); border-radius: 10px;
   max-width: 560px; width: calc(100% - 32px);
 }
+#asset-dialog { max-width: 640px; }
+.ad-body { display: flex; gap: 16px; align-items: flex-start; }
+#ad-preview { width: 160px; height: 160px; flex: none; background: var(--panel-2); border-radius: 8px; border: 1px solid var(--line); }
+.ad-fields { flex: 1; min-width: 0; }
+.ad-fields label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 10px; }
+.ad-fields input[type=text], .ad-fields select { display: block; width: 100%; margin-top: 3px; }
+.ad-fields input[type=range] { display: block; width: 100%; accent-color: var(--accent); }
+.ad-fields .row { display: flex; gap: 10px; }
+.ad-fields .row > label { flex: 1; }
+.ad-fields label.check { display: flex; align-items: center; gap: 6px; color: var(--text); }
+.ad-fields input[type=color] { width: 36px; height: 24px; padding: 0; border: 1px solid var(--line); background: none; }
+#asset-dialog:not(.is-image) .image-only, #asset-dialog.is-image .model-only { display: none; }
+.dialog-buttons { display: flex; gap: 8px; margin-top: 8px; }
+.dialog-buttons .spacer { flex: 1; }
+@media (max-width: 560px) { .ad-body { flex-direction: column; } #ad-preview { align-self: center; } }
+dialog h3 { margin: 16px 0 4px; font-size: 14px; }
+code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; font-size: 12px; }
+
 dialog::backdrop { background: rgba(0, 0, 0, .6); }
 dialog h2 { margin-top: 0; }
 dialog table { border-collapse: collapse; width: 100%; }

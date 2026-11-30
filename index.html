@@ -10,7 +10,8 @@
     {
       "imports": {
         "three": "./vendor/three/three.module.min.js",
-        "three/addons/": "./vendor/three/"
+        "three/addons/": "./vendor/three/addons/",
+        "fflate": "./vendor/fflate/fflate.js"
       }
     }
   </script>
@@ -54,10 +55,18 @@
 
   <main>
     <aside id="library" class="panel">
-      <h2>Library</h2>
+      <div class="lib-head">
+        <h2>Library</h2>
+        <button id="btn-asset-import" class="small" title="Add 3D models (.glb, .gltf, .obj), pictures, or a .zip asset pack">+ Import</button>
+        <button id="btn-asset-export" class="small" title="Save all your imported assets as one .zip pack">Export pack</button>
+        <input id="asset-file" type="file" multiple hidden
+          accept=".glb,.gltf,.bin,.obj,.mtl,.zip,.png,.jpg,.jpeg,.webp,.gif,model/gltf-binary,image/*,application/zip">
+      </div>
       <input id="lib-search" type="search" placeholder="Search assets" aria-label="Search assets">
+      <div id="import-progress" class="import-progress" hidden><span></span><progress max="1" value="0"></progress></div>
       <div id="lib-list"></div>
-      <p class="hint">Drag onto the map, or click an asset and then click the map. Shift-click to place several.</p>
+      <p class="hint">Drag onto the map, or click an asset and then click the map. Shift-click to place several.
+        Drop model files, pictures or a .zip pack anywhere here to import them.</p>
     </aside>
 
     <section id="table" aria-label="Battle map">
@@ -101,6 +110,7 @@
             <button id="insp-dup">Duplicate</button>
             <button id="insp-del" class="danger">Remove</button>
           </div>
+          <button id="insp-edit-asset" class="linkish" hidden>Edit this imported asset…</button>
         </div>
       </section>
 
@@ -113,6 +123,49 @@
   </main>
 
   <div id="toast" role="status" aria-live="polite"></div>
+
+  <dialog id="asset-dialog">
+    <h2>Edit asset</h2>
+    <div class="ad-body">
+      <img id="ad-preview" alt="Preview" width="160" height="160">
+      <div class="ad-fields">
+        <label>Name <input id="ad-name" type="text" spellcheck="false"></label>
+        <label>Category
+          <input id="ad-category" type="text" list="ad-category-options" spellcheck="false">
+          <datalist id="ad-category-options"></datalist>
+        </label>
+        <label>Search tags <input id="ad-tags" type="text" placeholder="comma separated, e.g. undead, boss"></label>
+        <div class="row">
+          <label>Size on the grid
+            <select id="ad-size">
+              <option value="1">1 square</option><option value="2">2 × 2</option><option value="3">3 × 3</option>
+              <option value="4">4 × 4</option><option value="5">5 × 5</option><option value="6">6 × 6</option>
+            </select>
+          </label>
+          <label class="image-only">Picture style <select id="ad-style"></select></label>
+          <label class="model-only">Front faces
+            <select id="ad-turn">
+              <option value="0">Forward (as made)</option><option value="90">Turn left 90°</option>
+              <option value="180">Turn around</option><option value="270">Turn right 90°</option>
+            </select>
+          </label>
+        </div>
+        <label>Scale <span id="ad-scale-value" class="muted"></span>
+          <input id="ad-scale" type="range" min="0.25" max="3" step="0.05">
+        </label>
+        <div class="row">
+          <label class="check"><input id="ad-creature" type="checkbox"> Round base with facing arrow</label>
+          <label class="check">Base colour <input id="ad-accent" type="color"></label>
+        </div>
+      </div>
+    </div>
+    <div class="dialog-buttons">
+      <button id="ad-delete" class="danger">Delete from library</button>
+      <span class="spacer"></span>
+      <button id="ad-cancel">Cancel</button>
+      <button id="ad-save" class="accent">Save</button>
+    </div>
+  </dialog>
 
   <dialog id="help">
     <h2>Controls</h2>
@@ -129,7 +182,12 @@
       <tr><th>Rotate view</th><td>Right-drag (two fingers on touch)</td></tr>
       <tr><th>Zoom</th><td>Mouse wheel or pinch</td></tr>
     </table>
-    <p class="muted">Scenes save automatically in this browser. Use Export to keep a file or move it to another computer.</p>
+    <h3>Your own assets</h3>
+    <p>Click <b>+ Import</b> in the library, or drop files onto it. You can bring in 3D models (<code>.glb</code>, <code>.gltf</code>,
+      <code>.obj</code>), pictures (shown as a standing figure, a round token or a floor tile), or a whole <code>.zip</code> asset pack.
+      Click ✎ on an imported asset to rename it, change its category, size, scale or which way it faces.</p>
+    <p class="muted">Scenes and imported assets are kept in this browser. Use Export to keep a scene file: it includes any imported
+      assets it uses, so it opens on another computer too. <b>Export pack</b> saves all your imported assets as one .zip.</p>
     <button id="help-close">Close</button>
   </dialog>
 

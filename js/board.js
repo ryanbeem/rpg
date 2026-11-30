@@ -2,10 +2,10 @@
 // for every piece in the TableState.
 
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { CSS2DRenderer, CSS2DObject } from 'three/addons/CSS2DRenderer.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { BOARD_THEMES } from './state.js';
-import { buildAsset, getAsset, CREATURE_CATEGORIES } from './assets.js';
+import { buildAsset, getAsset } from './assets.js';
 
 const DEG = Math.PI / 180;
 
@@ -236,7 +236,7 @@ export class Board {
     root.userData.model.scale.setScalar(scale);
 
     const label = root.userData.label;
-    const isCreature = CREATURE_CATEGORIES.has(asset.category);
+    const isCreature = !!asset.creature;
     label.element.textContent = piece.name;
     label.element.classList.toggle('hidden-piece', !!piece.hidden);
     label.position.set(0, (asset.labelHeight || this.modelHeight(root)) + 0.25, 0);
@@ -294,6 +294,25 @@ export class Board {
     for (const p of this.state.pieces.values()) this.addPiece(p);
     if (this.selectedId && !this.state.get(this.selectedId)) this.select(null);
     else if (this.selectedId) this.select(this.selectedId);
+  }
+
+  // An asset's model changed (finished loading, edited, or deleted):
+  // rebuild every piece that uses it.
+  refreshAsset(assetId) {
+    for (const p of this.state.pieces.values()) {
+      if (assetId && p.assetId !== assetId) continue;
+      this.removePieceObject(p.id);
+      this.addPiece(p);
+    }
+    if (this.selectedId) this.select(this.selectedId);
+  }
+
+  removePieceObject(id) {
+    const root = this.objects.get(id);
+    if (!root) return;
+    root.userData.label.element.remove();
+    this.pieceGroup.remove(root);
+    this.objects.delete(id);
   }
 
   syncAll() {

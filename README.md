@@ -4,7 +4,7 @@ A 3D battle mat for tabletop role-playing games that runs in a web browser.
 Put it on the TV at the table, drop in characters, monsters, buildings and
 terrain from the library, and move them around as the game goes.
 
-## What it does today (step 1)
+## What it does today
 
 - **3D table** with a square grid (each square is 5 ft). Rotate, tilt, pan and
   zoom, or switch to a straight-down view. Five surfaces: grassland, dungeon
@@ -21,6 +21,11 @@ terrain from the library, and move them around as the game goes.
 - **Saving**: the scene saves automatically in the browser. Named scenes can
   be saved and reopened, and exported to or imported from a `.json` file.
 - Undo and redo for every change.
+- **Your own assets** (step 2): import 3D models (`.glb`, `.gltf`, `.obj`),
+  pictures (as a standing figure, round token or floor tile) or a whole `.zip`
+  asset pack. Imported assets are kept in the browser, can be renamed,
+  recategorised, resized, scaled and turned, and can be exported as a pack.
+  Exported scene files include the imported assets they use.
 
 Press **?** in the app for the full list of controls.
 
@@ -35,6 +40,18 @@ It is a static site with no build step.
   then open <http://localhost:8000>. (Opening `index.html` directly from disk
   won't work, because browsers block JavaScript modules on `file://` pages.)
 
+## Asset packs
+
+Good free sources of low-poly models in `.glb` / `.gltf` format include
+[Kenney](https://kenney.nl/assets) and [Quaternius](https://quaternius.com)
+(both CC0). Download a pack's `.zip` and drop it on the library: every model
+inside becomes an asset in a category named after the pack. When a pack has
+the same model in several formats, the `.glb` is used. Models using Draco or
+meshopt compression aren't supported yet.
+
+A pack exported with **Export pack** is a `.zip` with a `pack.json` that keeps
+names, categories, sizes and settings, so it imports exactly as it was.
+
 ## Layout
 
 | Path | What it is |
@@ -42,20 +59,23 @@ It is a static site with no build step.
 | `index.html`, `css/style.css` | Page and styling |
 | `js/state.js` | The table state: board settings and every piece. Saving, undo, grid maths |
 | `js/assets.js` | The starter models and the asset registry |
+| `js/library.js` | Importing, storing (IndexedDB), editing and exporting your own assets |
+| `js/thumbs.js` | Library thumbnails |
 | `js/board.js` | The 3D scene: camera, lights, mat, and drawing the pieces |
 | `js/interaction.js` | Mouse, touch and keyboard |
 | `js/ui.js` | Library, piece list and the selected-piece panel |
 | `js/main.js` | Wires it together: toolbar, saving, TV mode |
 | `js/demo.js` | The demo scene shown on first open |
-| `vendor/three/` | [three.js](https://threejs.org) r160 (MIT licence), included so the app has no outside dependencies |
+| `vendor/three/` | [three.js](https://threejs.org) r160 and the loaders it needs (MIT licence), included so the app has no outside dependencies |
+| `vendor/fflate/` | [fflate](https://github.com/101arrowz/fflate) 0.8.2 (MIT licence) for reading and writing .zip packs |
 
 Everything on the map comes from `TableState`, so the later steps (shared
 online tables, permissions, chat) only need to sync that object.
 
 ## Roadmap
 
-1. ~~Table prototype~~ (this)
-2. Asset library and imports: glTF/GLB model packs, your own models, images as standing tokens
+1. ~~Table prototype~~
+2. ~~Asset library and imports~~
 3. Online play: room codes, GM / public / player-owned assets, public and private chat, voice
 4. Table tools: fog of war, measuring, map backgrounds, dice
 5. Later: character sheets with stats and status effects
