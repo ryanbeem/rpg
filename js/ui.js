@@ -189,6 +189,7 @@ export class Panels extends EventTarget {
     }
     f.size.value = String(piece.size);
     f.hidden.checked = !!piece.hidden;
+    f.solid.checked = !!piece.solid;
     $('#insp-asset').textContent = `${a.name} · ${this.state.cellLabel(piece.x, piece.z, piece.size)}`;
     $('#insp-facing').textContent = facingText(piece.rot);
     $('#insp-facing-arrow').style.transform = `rotate(${-piece.rot}deg)`;
@@ -206,6 +207,7 @@ export class Panels extends EventTarget {
       owner: $('#insp-owner'),
       size: $('#insp-size'),
       hidden: $('#insp-hidden'),
+      solid: $('#insp-solid'),
       notes: $('#insp-notes'),
     };
     this.form = f;
@@ -233,6 +235,11 @@ export class Panels extends EventTarget {
       if (!id()) return;
       this.state.checkpoint();
       this.state.update(id(), { hidden: f.hidden.checked });
+    });
+    f.solid.addEventListener('change', () => {
+      if (!id()) return;
+      this.state.checkpoint();
+      this.state.update(id(), { solid: f.solid.checked });
     });
     $('#insp-rot-left').addEventListener('click', () => this.ix.rotateSelected(45));
     $('#insp-rot-right').addEventListener('click', () => this.ix.rotateSelected(-45));
@@ -262,6 +269,7 @@ export class Panels extends EventTarget {
       turn: $('#ad-turn'),
       creature: $('#ad-creature'),
       accent: $('#ad-accent'),
+      solid: $('#ad-solid'),
       style: $('#ad-style'),
     };
     this.adForm = f;
@@ -306,6 +314,7 @@ export class Panels extends EventTarget {
       turn: Number(f.turn.value) || 0,
       creature: f.creature.checked,
       accent: f.accent.value,
+      solid: f.solid.checked,
       style: f.style.value,
     };
   }
@@ -323,6 +332,7 @@ export class Panels extends EventTarget {
     f.turn.value = String(rec.turn || 0);
     f.creature.checked = !!rec.creature;
     f.accent.value = rec.accent || '#d9a441';
+    f.solid.checked = !!rec.solid;
     f.style.value = rec.style || 'standee';
     $('#ad-category-options').innerHTML = categories().map((c) => `<option value="${esc(c)}">`).join('');
     this.assetDialog.classList.toggle('is-image', rec.kind === 'image');

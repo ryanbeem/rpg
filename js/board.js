@@ -231,7 +231,7 @@ export class Board {
     if (!root) return;
     const asset = getAsset(piece.assetId);
     const scale = piece.size / asset.size;
-    root.position.set(piece.x, 0, piece.z);
+    root.position.set(piece.x, piece.y || 0, piece.z);
     root.rotation.y = (piece.rot || 0) * DEG;
     root.userData.model.scale.setScalar(scale);
 
@@ -256,7 +256,7 @@ export class Board {
       root.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(root.userData.model);
       root.rotation.y = rot;
-      root.userData.height = box.max.y;
+      root.userData.height = box.max.y - root.position.y;
       root.userData.heightScale = root.userData.model.scale.x;
     }
     return root.userData.height;
@@ -277,6 +277,12 @@ export class Board {
       o.material.opacity = opacity;
       o.material.depthWrite = opacity >= 1;
     });
+  }
+
+  // Height of a piece's model as drawn, for stacking.
+  pieceHeight(id) {
+    const root = this.objects.get(id);
+    return root ? this.modelHeight(root) : 0;
   }
 
   removePiece(id) {
@@ -329,6 +335,7 @@ export class Board {
   placeRing(piece) {
     this.selectionRing.position.x = piece.x;
     this.selectionRing.position.z = piece.z;
+    this.selectionRing.position.y = (piece.y || 0) + 0.02;
     this.selectionRing.scale.setScalar(piece.size * 0.95);
   }
 
