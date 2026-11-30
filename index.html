@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RPG Battle Mat</title>
+  <meta name="description" content="A 3D battle mat for tabletop role-playing games: drop in characters, monsters, buildings and terrain and move them around.">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.min.js",
+        "three/addons/": "./vendor/three/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <header id="toolbar">
+    <h1>Battle Mat</h1>
+
+    <div class="group" aria-label="Scene">
+      <input id="scene-name" type="text" aria-label="Scene name" spellcheck="false">
+      <button id="btn-save" title="Save this scene in this browser">Save</button>
+      <select id="scene-open" aria-label="Open a saved scene"></select>
+      <button id="btn-new" title="Start an empty scene">New</button>
+      <button id="btn-export" title="Download the scene as a file">Export</button>
+      <button id="btn-import" title="Load a scene file">Import</button>
+      <input id="file-import" type="file" accept=".json,application/json" hidden>
+    </div>
+
+    <div class="group" aria-label="View">
+      <button id="btn-3d" title="Angled 3D view">3D</button>
+      <button id="btn-top" title="Straight-down view">Top</button>
+      <button id="btn-names" class="on" title="Show names over characters">Names</button>
+      <button id="btn-grid" class="on" title="Show the grid">Grid</button>
+    </div>
+
+    <div class="group" aria-label="Board">
+      <select id="board-theme" aria-label="Board surface"></select>
+      <label class="size">
+        <input id="board-cols" type="number" min="4" max="80" aria-label="Columns"> ×
+        <input id="board-rows" type="number" min="4" max="80" aria-label="Rows">
+      </label>
+    </div>
+
+    <div class="group right">
+      <button id="btn-undo" title="Undo (Ctrl+Z)">Undo</button>
+      <button id="btn-redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+      <button id="btn-tv" class="accent" title="Full screen with no panels, for the table TV">TV mode</button>
+      <button id="btn-help" title="Controls">?</button>
+    </div>
+  </header>
+
+  <main>
+    <aside id="library" class="panel">
+      <h2>Library</h2>
+      <input id="lib-search" type="search" placeholder="Search assets" aria-label="Search assets">
+      <div id="lib-list"></div>
+      <p class="hint">Drag onto the map, or click an asset and then click the map. Shift-click to place several.</p>
+    </aside>
+
+    <section id="table" aria-label="Battle map">
+      <div class="overlay-ui status"><span id="hover-cell"></span></div>
+      <div id="placing-hint" class="overlay-ui placing-hint" hidden>Click the map to place · Shift-click to keep placing · Esc to stop</div>
+      <button id="btn-tv-exit" class="overlay-ui" title="Leave TV mode">Exit TV mode</button>
+    </section>
+
+    <aside id="sidebar" class="panel">
+      <section id="inspector" class="empty">
+        <h2>Selected</h2>
+        <p class="when-empty">Click a piece on the map to see and change its details.</p>
+        <div class="when-selected">
+          <p id="insp-asset" class="muted"></p>
+          <label>Name <input id="insp-name" type="text" spellcheck="false"></label>
+          <label>Controlled by
+            <input id="insp-owner" type="text" list="owner-options" placeholder="GM, Everyone, or a player's name">
+            <datalist id="owner-options"></datalist>
+          </label>
+          <div class="row">
+            <label>Size
+              <select id="insp-size">
+                <option value="1">1 square</option>
+                <option value="2">2 × 2</option>
+                <option value="3">3 × 3</option>
+                <option value="4">4 × 4</option>
+              </select>
+            </label>
+            <label class="check"><input id="insp-hidden" type="checkbox"> Hidden from players</label>
+          </div>
+          <div class="facing">
+            <span>Facing</span>
+            <button id="insp-rot-left" title="Turn left (Q)">⟲</button>
+            <span id="insp-facing-arrow" class="arrow" aria-hidden="true">↓</span>
+            <button id="insp-rot-right" title="Turn right (E)">⟳</button>
+            <span id="insp-facing" class="muted"></span>
+          </div>
+          <label>GM notes <textarea id="insp-notes" rows="2" placeholder="HP, conditions, anything to remember"></textarea></label>
+          <div class="row buttons">
+            <button id="insp-focus">Center view</button>
+            <button id="insp-dup">Duplicate</button>
+            <button id="insp-del" class="danger">Remove</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="pieces">
+        <h2>On the table <span id="piece-count" class="count">0</span></h2>
+        <input id="piece-filter" type="search" placeholder="Find a piece" aria-label="Find a piece">
+        <ul id="piece-list"></ul>
+      </section>
+    </aside>
+  </main>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <dialog id="help">
+    <h2>Controls</h2>
+    <table>
+      <tr><th>Move a piece</th><td>Drag it. It snaps to the grid; hold <kbd>Alt</kbd> for free placement.</td></tr>
+      <tr><th>Turn a piece</th><td><kbd>Shift</kbd> + drag to point it, or <kbd>Q</kbd> / <kbd>E</kbd>. The arrow on a creature's base shows where it is facing.</td></tr>
+      <tr><th>Nudge one square</th><td>Arrow keys</td></tr>
+      <tr><th>Add a piece</th><td>Drag from the library, or click it and click the map</td></tr>
+      <tr><th>Remove</th><td><kbd>Delete</kbd></td></tr>
+      <tr><th>Duplicate</th><td><kbd>Ctrl</kbd> + <kbd>D</kbd></td></tr>
+      <tr><th>Hide from players</th><td><kbd>H</kbd> (shows see-through for you)</td></tr>
+      <tr><th>Undo / redo</th><td><kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd></td></tr>
+      <tr><th>Pan</th><td>Drag empty space</td></tr>
+      <tr><th>Rotate view</th><td>Right-drag (two fingers on touch)</td></tr>
+      <tr><th>Zoom</th><td>Mouse wheel or pinch</td></tr>
+    </table>
+    <p class="muted">Scenes save automatically in this browser. Use Export to keep a file or move it to another computer.</p>
+    <button id="help-close">Close</button>
+  </dialog>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
