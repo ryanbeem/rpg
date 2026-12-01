@@ -4,6 +4,7 @@
 import { allAssets, categories, getAsset, buildAsset } from './assets.js';
 import { renderThumbnail } from './thumbs.js';
 import { IMAGE_STYLES } from './library.js';
+import { sheetForm, sheetSummary } from './sheet.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -195,9 +196,18 @@ export class Panels extends EventTarget {
     $('#insp-facing-arrow').style.transform = `rotate(${-piece.rot}deg)`;
     $('#insp-edit-asset').hidden = !a.custom;
     this.refreshAnim(piece, a);
+    $('#insp-sheet-box').hidden = !a.creature;
+    $('#insp-sheet-summary').textContent = sheetSummary(piece.sheet);
+    if (this.sheetFor !== piece.id || JSON.stringify(piece.sheet) !== this.sheetJson) {
+      this.sheetFor = piece.id;
+      this.sheetJson = JSON.stringify(piece.sheet);
+      this.sheet.set(piece.sheet);
+      this.fullSheet.set(piece.sheet);
+    }
+    $('#sheet-title').textContent = `${piece.name}: character sheet`;
 
     // suggest owners already used on this table
-    const owners = new Set(['GM', 'Everyone']);
+    const owners = new Set(['GM', 'Everyone', ...(this.extraOwners?.() || [])]);
     for (const p of this.state.pieces.values()) if (p.owner) owners.add(p.owner);
     $('#owner-options').innerHTML = [...owners].map((o) => `<option value="${esc(o)}">`).join('');
   }
@@ -261,6 +271,21 @@ export class Panels extends EventTarget {
       this.state.checkpoint();
       this.state.update(id(), { solid: f.solid.checked });
     });
+    const onSheet = (sheet) => {
+      if (!id()) return;
+      if (!this.sheetEditing) { this.state.checkpoint(); this.sheetEditing = true; }
+      this.sheetJson = '';
+      this.state.update(id(), { sheet });
+    };
+    this.sheet = sheetForm($('#insp-sheet'), onSheet, { compact: true });
+    this.fullSheet = sheetForm($('#sheet-full'), onSheet);
+    for (const el of [$('#insp-sheet'), $('#sheet-full')]) {
+      // one undo step per field typed in, or per button pressed
+      el.addEventListener('focusout', () => { this.sheetEditing = false; });
+      el.addEventListener('click', () => { this.sheetEditing = false; }, true);
+    }
+    $('#insp-sheet-full').addEventListener('click', () => $('#sheet-dialog').showModal());
+    $('#sheet-close').addEventListener('click', () => $('#sheet-dialog').close());
     $('#insp-anim').addEventListener('change', (e) => {
       if (!id()) return;
       const v = e.target.value;

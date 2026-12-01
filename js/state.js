@@ -76,6 +76,7 @@ export class TableState extends EventTarget {
 
   add(fields) {
     const piece = {
+      ...fields, // keep any extra fields (e.g. 'mine' on a player's device)
       id: fields.id || newId(),
       assetId: fields.assetId,
       name: fields.name || 'Piece',
@@ -88,6 +89,7 @@ export class TableState extends EventTarget {
       hidden: fields.hidden ?? false,
       notes: fields.notes ?? '',
       solid: fields.solid ?? false,
+      sheet: fields.sheet ?? null, // character sheet (see sheet.js)
       // looping animation: null = the asset's default, '' = stand still
       anim: fields.anim ?? null,
     };
@@ -247,7 +249,11 @@ export class TableState extends EventTarget {
       if (!cur) { this.add(p); continue; }
       if (cur.assetId !== p.assetId) { this.remove(p.id); this.add(p); continue; }
       const patch = {};
-      for (const [k, v] of Object.entries(p)) if (cur[k] !== v) patch[k] = v;
+      for (const [k, v] of Object.entries(p)) {
+        const differs = v && typeof v === 'object' ? JSON.stringify(v) !== JSON.stringify(cur[k]) : cur[k] !== v;
+        if (differs) patch[k] = v;
+      }
+      for (const k of Object.keys(cur)) if (!(k in p) && cur[k] !== undefined) patch[k] = undefined;
       if (Object.keys(patch).length) this.update(p.id, patch);
     }
     for (const id of [...this.pieces.keys()]) if (!seen.has(id)) this.remove(id);

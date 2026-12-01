@@ -57,6 +57,7 @@
     <div class="group right">
       <button id="btn-undo" title="Undo (Ctrl+Z)">Undo</button>
       <button id="btn-redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+      <button id="btn-players" title="Let players join from their own phones, tablets or laptops">Players <span id="players-count" class="count" hidden></span></button>
       <button id="btn-tv-window" class="accent" title="Open the players' view in its own window: drag it to the TV and press Full screen. It follows this window live.">TV window</button>
       <button id="btn-tv" title="Full screen with no panels, in this window">TV mode</button>
       <button id="btn-help" title="Controls">?</button>
@@ -164,6 +165,11 @@
             </label>
             <div id="insp-cues" class="cues" title="Play once, then go back to the animation above"></div>
           </div>
+          <details id="insp-sheet-box" class="sheet-box">
+            <summary>Character sheet <span id="insp-sheet-summary" class="muted"></span></summary>
+            <div id="insp-sheet"></div>
+            <button id="insp-sheet-full" class="linkish" type="button">Full character sheet…</button>
+          </details>
           <label>GM notes <textarea id="insp-notes" rows="2" placeholder="HP, conditions, anything to remember"></textarea></label>
           <div class="row buttons">
             <button id="insp-focus">Center view</button>
@@ -238,6 +244,34 @@
     </div>
   </dialog>
 
+  <dialog id="sheet-dialog">
+    <h2 id="sheet-title">Character sheet</h2>
+    <div id="sheet-full"></div>
+    <div class="dialog-buttons"><span class="spacer"></span><button id="sheet-close" class="accent">Done</button></div>
+  </dialog>
+
+  <dialog id="players-dialog">
+    <h2>Players</h2>
+    <div id="pl-off">
+      <p>Players can join from their own phone, tablet or laptop. Each gets the players' map, a view from their character's eyes and a character sheet. They can move and turn pieces whose <b>Controlled by</b> name matches the name they join with.</p>
+      <p class="muted">Devices connect directly over your Wi-Fi; the internet is only used to find each other. Hidden pieces, pieces under fog and GM notes are never sent.</p>
+      <div class="dialog-buttons"><span class="spacer"></span><button id="pl-close-off">Close</button><button id="pl-start" class="accent">Open the room</button></div>
+    </div>
+    <div id="pl-on" hidden>
+      <p id="pl-status" class="muted"></p>
+      <div class="room-code"><span class="muted">Room code</span><b id="pl-code"></b></div>
+      <label>Players open <span class="link-row"><input id="pl-link" type="text" readonly><button id="pl-copy">Copy</button></span></label>
+      <h3>Joined</h3>
+      <ul id="pl-list" class="pl-list"></ul>
+      <div class="dialog-buttons">
+        <button id="pl-stop" class="danger">Close the room</button>
+        <button id="pl-new">New code</button>
+        <span class="spacer"></span>
+        <button id="pl-close" class="accent">Done</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="help">
     <h2>Controls</h2>
     <table>
@@ -266,6 +300,7 @@
     <button id="help-close">Close</button>
   </dialog>
 
+  <script src="vendor/peerjs/peerjs.min.js"></script>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>
