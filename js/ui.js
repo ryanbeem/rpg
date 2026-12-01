@@ -194,11 +194,31 @@ export class Panels extends EventTarget {
     $('#insp-facing').textContent = facingText(piece.rot);
     $('#insp-facing-arrow').style.transform = `rotate(${-piece.rot}deg)`;
     $('#insp-edit-asset').hidden = !a.custom;
+    this.refreshAnim(piece, a);
 
     // suggest owners already used on this table
     const owners = new Set(['GM', 'Everyone']);
     for (const p of this.state.pieces.values()) if (p.owner) owners.add(p.owner);
     $('#owner-options').innerHTML = [...owners].map((o) => `<option value="${esc(o)}">`).join('');
+  }
+
+  refreshAnim(piece, a) {
+    const clips = a.clips || [];
+    $('#insp-anim-box').hidden = !clips.length;
+    if (!clips.length) return;
+    const sel = $('#insp-anim');
+    const key = `${a.id}|${a.idle}|${clips.join('|')}`;
+    if (sel.dataset.key !== key) {
+      sel.dataset.key = key;
+      sel.innerHTML = [
+        `<option value="default">Default${a.idle ? ` (${esc(a.idle)})` : ' (still)'}</option>`,
+        '<option value="still">Stand still</option>',
+        ...clips.map((c) => `<option value="clip:${esc(c)}">${esc(c)}</option>`),
+      ].join('');
+      $('#insp-cues').innerHTML = clips.map((c) => `<button type="button" data-clip="${esc(c)}">▶ ${esc(c)}</button>`).join('');
+    }
+    sel.value = piece.anim == null ? 'default' : piece.anim === '' ? 'still' : `clip:${piece.anim}`;
+    if (sel.selectedIndex < 0) sel.value = 'default';
   }
 
   bindInspector() {
@@ -241,6 +261,16 @@ export class Panels extends EventTarget {
       this.state.checkpoint();
       this.state.update(id(), { solid: f.solid.checked });
     });
+    $('#insp-anim').addEventListener('change', (e) => {
+      if (!id()) return;
+      const v = e.target.value;
+      this.state.checkpoint();
+      this.state.update(id(), { anim: v === 'default' ? null : v === 'still' ? '' : v.slice(5) });
+    });
+    $('#insp-cues').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-clip]');
+      if (b && id()) this.board.cue(id(), b.dataset.clip);
+    });
     $('#insp-rot-left').addEventListener('click', () => this.ix.rotateSelected(45));
     $('#insp-rot-right').addEventListener('click', () => this.ix.rotateSelected(-45));
     $('#insp-dup').addEventListener('click', () => this.ix.duplicateSelected());
@@ -271,8 +301,27 @@ export class Panels extends EventTarget {
       accent: $('#ad-accent'),
       solid: $('#ad-solid'),
       style: $('#ad-style'),
+      idle: $('#ad-idle'),
+      inPlace: $('#ad-inplace'),
     };
     this.adForm = f;
+    $('#ad-add-anim').addEventListener('click', () => $('#ad-anim-file').click());
+    $('#ad-anim-file').addEventListener('change', async (e) => {
+      const files = [...e.target.files];
+      e.target.value = '';
+      const id = this.editingAsset;
+      if (!files.length || !id) return;
+      $('#ad-add-anim').disabled = true;
+      try {
+        const n = await this.library.addAnimationFiles(id, files);
+        this.toast(n ? `Added ${n} animation${n > 1 ? 's' : ''}` : 'Those animations are already there');
+        if (this.editingAsset === id) this.fillAnimFields(this.library.records.get(id));
+      } catch (err) {
+        this.toast(err.message || String(err));
+      } finally {
+        $('#ad-add-anim').disabled = false;
+      }
+    });
     $('#ad-style').innerHTML = Object.entries(IMAGE_STYLES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
 
     const preview = () => {
@@ -316,7 +365,21 @@ export class Panels extends EventTarget {
       accent: f.accent.value,
       solid: f.solid.checked,
       style: f.style.value,
+      ...(this.library.records.get(this.editingAsset)?.kind === 'image' ? {} : {
+        idle: f.idle.value || null,
+        inPlace: f.inPlace.checked,
+      }),
     };
+  }
+
+  fillAnimFields(rec) {
+    const clips = rec.clips || [];
+    const f = this.adForm;
+    f.idle.innerHTML = ['<option value="">Nothing (stand still)</option>', ...clips.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`)].join('');
+    f.idle.value = rec.idle && clips.includes(rec.idle) ? rec.idle : '';
+    f.idle.disabled = !clips.length;
+    f.inPlace.checked = rec.inPlace !== false;
+    $('#ad-anim-count').textContent = clips.length ? `(${clips.length})` : '(none yet)';
   }
 
   async openAssetDialog(id) {
@@ -334,6 +397,7 @@ export class Panels extends EventTarget {
     f.accent.value = rec.accent || '#d9a441';
     f.solid.checked = !!rec.solid;
     f.style.value = rec.style || 'standee';
+    this.fillAnimFields(rec);
     $('#ad-category-options').innerHTML = categories().map((c) => `<option value="${esc(c)}">`).join('');
     this.assetDialog.classList.toggle('is-image', rec.kind === 'image');
     $('#ad-preview').src = rec.thumb || '';

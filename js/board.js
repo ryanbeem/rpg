@@ -6,6 +6,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { BOARD_THEMES } from './state.js';
 import { buildAsset, getAsset } from './assets.js';
+import { STAYS_DOWN } from './library.js';
 
 const DEG = Math.PI / 180;
 
@@ -92,6 +93,8 @@ export class Board {
     state.addEventListener('board', () => { this.buildMat(); this.syncAll(); });
     state.addEventListener('fog', () => this.updateFog());
 
+    this.clock = new THREE.Clock();
+    this.mixers = new Set();
     renderer.setAnimationLoop(() => this.render());
   }
 
@@ -255,6 +258,8 @@ export class Board {
   }
 
   render() {
+    const dt = Math.min(this.clock.getDelta(), 0.1);
+    for (const m of this.mixers) m.update(dt);
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
     this.labelRenderer.render(this.scene, this.camera);
@@ -269,6 +274,15 @@ export class Board {
     model.userData.pieceId = piece.id;
     root.add(model);
     root.userData.model = model;
+    model.traverse((o) => {
+      if (o.userData.anim && !root.userData.anim) {
+        root.userData.anim = o.userData.anim;
+        const mixer = new THREE.AnimationMixer(o.userData.anim.root);
+        mixer.addEventListener('finished', (e) => this.cueFinished(root, e.action));
+        root.userData.mixer = mixer;
+        this.mixers.add(mixer);
+      }
+    });
 
     const el = document.createElement('div');
     el.className = 'piece-label';
@@ -301,7 +315,71 @@ export class Board {
     root.visible = !((piece.hidden || this.state.pieceFogged(piece)) && this.playerView);
     // labels are drawn separately, so they need hiding too
     label.visible = root.visible && this.showNames && isCreature;
+    this.applyAnim(root, piece);
     if (this.selectedId === piece.id) this.placeRing(piece);
+  }
+
+  // ---- animation ------------------------------------------------------------
+
+  // The looping animation a piece should show.
+  loopClip(root, piece) {
+    const anim = root.userData.anim;
+    if (!anim) return '';
+    const want = piece.anim == null ? anim.idle : piece.anim;
+    return anim.clips.some((c) => c.name === want) ? want : '';
+  }
+
+  applyAnim(root, piece) {
+    if (!root.userData.mixer || root.userData.cueing) return;
+    const want = this.loopClip(root, piece);
+    if (root.userData.playing === want) return;
+    this.playClip(root, want, true);
+  }
+
+  playClip(root, name, loop, fade = 0.25) {
+    const { mixer, anim } = root.userData;
+    const prev = root.userData.action;
+    const clip = anim.clips.find((c) => c.name === name);
+    root.userData.playing = name;
+    if (!clip) {
+      root.userData.action = null;
+      if (prev) prev.fadeOut(fade);
+      else this.stillPose(root);
+      // once faded out, rest in the model's own pose
+      setTimeout(() => { if (!root.userData.action) { mixer.stopAllAction(); this.stillPose(root); } }, fade * 1000 + 50);
+      return;
+    }
+    const action = mixer.clipAction(clip);
+    action.reset();
+    action.enabled = true;
+    action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+    action.clampWhenFinished = !loop;
+    if (prev && prev !== action) action.crossFadeFrom(prev, fade, false);
+    action.play();
+    root.userData.action = action;
+  }
+
+  stillPose(root) {
+    root.userData.anim.root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.pose(); });
+  }
+
+  // Play an animation once (attack, cast…), then go back to the loop.
+  cue(pieceId, name) {
+    const root = this.objects.get(pieceId);
+    if (!root?.userData.mixer) return false;
+    if (!root.userData.anim.clips.some((c) => c.name === name)) return false;
+    root.userData.cueing = name;
+    this.playClip(root, name, false, 0.15);
+    return true;
+  }
+
+  cueFinished(root, action) {
+    if (!root.userData.cueing || action !== root.userData.action) return;
+    const name = root.userData.cueing;
+    root.userData.cueing = null;
+    if (STAYS_DOWN.test(name)) return; // the fallen stay down until told otherwise
+    const piece = this.state.get(root.userData.pieceId);
+    if (piece) this.playClip(root, this.loopClip(root, piece), true, 0.3);
   }
 
   modelHeight(root) {
@@ -344,6 +422,7 @@ export class Board {
     const root = this.objects.get(id);
     if (!root) return;
     root.userData.label.element.remove();
+    if (root.userData.mixer) this.mixers.delete(root.userData.mixer);
     this.pieceGroup.remove(root);
     this.objects.delete(id);
     if (this.selectedId === id) this.select(null);
@@ -372,6 +451,7 @@ export class Board {
     const root = this.objects.get(id);
     if (!root) return;
     root.userData.label.element.remove();
+    if (root.userData.mixer) this.mixers.delete(root.userData.mixer);
     this.pieceGroup.remove(root);
     this.objects.delete(id);
   }
