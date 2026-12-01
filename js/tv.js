@@ -5,6 +5,7 @@ import { TableState } from './state.js';
 import { Board } from './board.js';
 import { AssetLibrary } from './library.js';
 import { openLink } from './link.js';
+import { Dice3D, showRoll } from './dice3d.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -29,7 +30,7 @@ try {
 board.view3D();
 
 let heard = false;
-let diceTimer;
+let dice3d = null;
 const link = openLink(async (msg) => {
   heard = true;
   $('#tv-waiting').hidden = true;
@@ -39,14 +40,8 @@ const link = openLink(async (msg) => {
     if (state.board.background) board.buildMat();
   } else if (msg.type === 'cue') board.cue(msg.id, msg.clip);
   else if (msg.type === 'dice') {
-    const el = $('#dice-show');
-    el.innerHTML = msg.html;
-    el.hidden = false;
-    el.style.animation = 'none';
-    void el.offsetWidth;
-    el.style.animation = '';
-    clearTimeout(diceTimer);
-    diceTimer = setTimeout(() => { el.hidden = true; }, 4500);
+    dice3d ||= new Dice3D(board);
+    showRoll($('#dice-show'), dice3d, msg.html, msg.dice);
   }
 });
 link.send({ type: 'hello' });

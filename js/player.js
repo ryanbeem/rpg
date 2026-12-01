@@ -7,6 +7,7 @@ import { AssetLibrary } from './library.js';
 import { getAsset, buildAsset } from './assets.js';
 import { renderThumbnail } from './thumbs.js';
 import { sheetForm } from './sheet.js';
+import { Dice3D, showRoll } from './dice3d.js';
 import { peerIdFor, peerOptions, cleanCode, PeerClass } from './net.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -106,7 +107,7 @@ let board = null;
 const portraits = new Map();
 let myPieceId = store.get('rpgaid.player.piece');
 let tab = 'map';
-let diceTimer;
+let dice3d = null;
 const sheet = sheetForm($('#pl-sheet'), (s) => {
   if (!myPieceId) return;
   state.update(myPieceId, { sheet: s });
@@ -156,14 +157,8 @@ function receive(msg) {
   } else if (msg.type === 'cue') {
     board.cue(msg.id, msg.clip);
   } else if (msg.type === 'dice') {
-    const el = $('#dice-show');
-    el.innerHTML = msg.html;
-    el.hidden = false;
-    el.style.animation = 'none';
-    void el.offsetWidth;
-    el.style.animation = '';
-    clearTimeout(diceTimer);
-    diceTimer = setTimeout(() => { el.hidden = true; }, 4500);
+    dice3d ||= new Dice3D(board);
+    showRoll($('#dice-show'), dice3d, msg.html, msg.dice);
   }
 }
 const requested = new Set();

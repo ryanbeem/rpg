@@ -10,6 +10,7 @@ import { getAsset } from './assets.js';
 import { autoSettle } from './stacking.js';
 import { FogTool, MeasureTool, SHAPES, DIAGONAL_RULES } from './tools.js';
 import { roll, describe } from './dice.js';
+import { Dice3D, diceOf, showRoll } from './dice3d.js';
 import { esc } from './ui.js';
 import { openLink } from './link.js';
 import { Host } from './host.js';
@@ -289,7 +290,6 @@ syncFogControls();
 
 const dicePanel = $('#dice-panel');
 const diceShow = $('#dice-show');
-let diceTimer;
 function toggleDice(open = dicePanel.hidden) {
   dicePanel.hidden = !open;
   $('#btn-dice').classList.toggle('on', open);
@@ -312,17 +312,16 @@ function doRoll(expr) {
   while (log.children.length > 30) log.lastChild.remove();
   // big result on the map; secret rolls only show in the panel
   if (!secret) {
-    diceShow.innerHTML = `<div class="who">${esc(expr)}</div><div class="big">${result.total}</div><div class="detail">${detail}</div>`;
-    link.send({ type: 'dice', html: diceShow.innerHTML });
-    host.broadcast({ type: 'dice', html: diceShow.innerHTML });
-    diceShow.hidden = false;
-    diceShow.style.animation = 'none';
-    void diceShow.offsetWidth;
-    diceShow.style.animation = '';
-    clearTimeout(diceTimer);
-    diceTimer = setTimeout(() => { diceShow.hidden = true; }, 4500);
+    const html = `<div class="who">${esc(expr)}</div><div class="big">${result.total}</div><div class="detail">${detail}</div>`;
+    const dice = $('#dice-3d').checked ? diceOf(result) : [];
+    link.send({ type: 'dice', html, dice });
+    host.broadcast({ type: 'dice', html, dice });
+    showRoll(diceShow, dice3d, html, dice);
   }
 }
+const dice3d = new Dice3D(board);
+$('#dice-3d').checked = store.get('rpgaid.prefs', {}).dice3d !== false;
+$('#dice-3d').addEventListener('change', (e) => store.set('rpgaid.prefs', { ...store.get('rpgaid.prefs', {}), dice3d: e.target.checked }));
 $('#btn-dice').addEventListener('click', () => toggleDice());
 $('#dice-close').addEventListener('click', () => toggleDice(false));
 for (const b of document.querySelectorAll('[data-roll]')) b.addEventListener('click', () => doRoll(b.dataset.roll));
@@ -537,4 +536,4 @@ interaction.addEventListener('placing', (e) => {
 });
 
 // expose for debugging in the browser console
-window.rpg = { state, board, interaction, panels, library, host };
+window.rpg = { state, board, interaction, panels, library, host, dice3d };

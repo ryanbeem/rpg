@@ -95,6 +95,7 @@ export class Board {
 
     this.clock = new THREE.Clock();
     this.mixers = new Set();
+    this.frameHooks = new Set(); // called every frame with the seconds since the last
     renderer.setAnimationLoop(() => this.render());
   }
 
@@ -308,6 +309,7 @@ export class Board {
   render() {
     const dt = Math.min(this.clock.getDelta(), 0.1);
     for (const m of this.mixers) m.update(dt);
+    for (const f of this.frameHooks) f(dt);
     if (this.pov) this.placePovCamera();
     else this.controls.update();
     this.renderer.render(this.scene, this.camera);

@@ -50,8 +50,9 @@ terrain from the library, and move them around as the game goes.
     under the grid from the board menu. Set columns and rows to match the
     map's own squares.
   - **Dice** (`R`): d4 to d100, advantage and disadvantage, or any expression
-    like `2d6+3` or `4d6kh3`. Results show big on the map (and on the TV)
-    unless marked secret.
+    like `2d6+3` or `4d6kh3`. Rolls that aren't secret throw big 3D dice onto
+    the map (on the TV window and players' screens too) that land showing the
+    rolled numbers, then the total shows. Untick "3D dice" for just the total.
 - **Solid pieces**: tick "Solid" on a piece (crates, barrels, chests, walls
   and rocks start solid) and anything moved onto it stands on top instead of
   sharing its space. Stacks settle back down when a piece underneath moves.
@@ -107,6 +108,7 @@ names, categories, sizes and settings, so it imports exactly as it was.
 | `tv.html`, `js/tv.js`, `js/link.js` | The TV window and how windows on the same computer stay in step |
 | `player.html`, `js/player.js`, `js/host.js`, `js/net.js` | The player page, and the GM's side of player connections |
 | `js/sheet.js` | Character sheets |
+| `js/dice3d.js` | The 3D dice |
 | `js/dice.js` | Dice expressions and rolling |
 | `js/board.js` | The 3D scene: camera, lights, mat, and drawing the pieces |
 | `js/interaction.js` | Mouse, touch and keyboard |

@@ -443,3 +443,4 @@ body[data-tab="eyes"] .map-only { display: none; }
 @media (max-width: 760px) { .pl-body { grid-template-columns: 1fr; } }
 .sheet-hp { flex-wrap: wrap; }
 .sheet.compact .num { width: 54px; }
+.dice-show { top: 4%; }
