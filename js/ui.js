@@ -183,7 +183,6 @@ export class Panels extends EventTarget {
     const f = this.form;
     const active = document.activeElement;
     if (active !== f.name) f.name.value = piece.name;
-    if (active !== f.owner) f.owner.value = piece.owner;
     if (active !== f.notes) f.notes.value = piece.notes || '';
     if (![...f.size.options].some((o) => o.value === String(piece.size))) {
       f.size.add(new Option(`${piece.size} × ${piece.size}`, String(piece.size)));
@@ -206,10 +205,18 @@ export class Panels extends EventTarget {
     }
     $('#sheet-title').textContent = `${piece.name}: character sheet`;
 
-    // suggest owners already used on this table
-    const owners = new Set(['GM', 'Everyone', ...(this.extraOwners?.() || [])]);
+    // GM, Everyone, players who have joined, and names already used on this table
+    const joined = this.extraOwners?.() || [];
+    const owners = new Set(['GM', 'Everyone', ...joined]);
     for (const p of this.state.pieces.values()) if (p.owner) owners.add(p.owner);
-    $('#owner-options').innerHTML = [...owners].map((o) => `<option value="${esc(o)}">`).join('');
+    const key = [...owners, '|', ...joined].join('\n');
+    if (f.owner.dataset.key !== key) {
+      f.owner.dataset.key = key;
+      const label = (o) => (o === 'GM' ? 'GM only' : o === 'Everyone' ? 'Everyone' : joined.includes(o) ? `${o} (joined)` : o);
+      f.owner.innerHTML = [...owners].map((o) => `<option value="${esc(o)}">${esc(label(o))}</option>`).join('')
+        + '<option value="__other">Another player…</option>';
+    }
+    if (active !== f.owner) f.owner.value = piece.owner || 'GM';
   }
 
   refreshAnim(piece, a) {
@@ -244,12 +251,24 @@ export class Panels extends EventTarget {
     const id = () => this.ix.selectedId;
 
     // text fields: one undo step per edit session
-    for (const key of ['name', 'owner', 'notes']) {
+    f.owner.addEventListener('change', () => {
+      const p = this.state.get(id());
+      if (!p) return;
+      let v = f.owner.value;
+      if (v === '__other') {
+        v = (window.prompt('Player\'s name (the name they join with):') || '').trim();
+        if (!v) { f.owner.value = p.owner || 'GM'; return; }
+      }
+      this.state.checkpoint();
+      this.state.update(p.id, { owner: v });
+      f.owner.blur();
+    });
+    for (const key of ['name', 'notes']) {
       f[key].addEventListener('focus', () => { this.editing = false; });
       f[key].addEventListener('input', () => {
         if (!id()) return;
         if (!this.editing) { this.state.checkpoint(); this.editing = true; }
-        const v = key === 'owner' ? f[key].value.trim() || 'GM' : f[key].value;
+        const v = f[key].value;
         this.state.update(id(), { [key]: v });
       });
     }
