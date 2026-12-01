@@ -2,6 +2,9 @@
 //
 // Supported files
 //   .glb / .gltf ........ 3D models (the format most free asset packs use)
+//   .fbx ................ 3D models, often with animations (e.g. from Mixamo).
+//                         An .fbx holding only an animation (no mesh) is added
+//                         to the model it was imported with.
 //   .obj (+ .mtl) ....... older 3D models
 //   .png .jpg .webp ..... pictures, shown as a standing figure, a round token,
 //                         or a floor tile
@@ -18,13 +21,23 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
 import { registerAsset, unregisterAsset, buildAsset } from './assets.js';
 import { renderThumbnail } from './thumbs.js';
 
 const DEG = Math.PI / 180;
-const MODEL_EXT = ['glb', 'gltf', 'obj'];
+const MODEL_EXT = ['glb', 'gltf', 'fbx', 'obj'];
+const ANIM_EXT = ['glb', 'gltf', 'fbx'];
+
+// Animations that play once and then return to the piece's usual animation.
+export const ONE_SHOT = /attack|slash|swing|punch|kick|hit|shoot|fire|cast|spell|throw|jump|die|death|dying|react|stab|strike|block|wave|emote|roar|bite|cheer|salute/i;
+const STAYS_DOWN = /die|death|dying|dead/i;
+export { STAYS_DOWN };
+
+// Clip names many tools write instead of a real name.
+const GENERIC_CLIP = /^(.*\|)?(mixamo\.com|take ?0*\d*|animation|anim|default|action|armatureaction)$/i;
 const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'webp', 'gif'];
 const IMAGE_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
 export const PACK_FORMAT = 'rpg-battle-mat-pack';
@@ -116,23 +129,94 @@ function settled(manager) {
   });
 }
 
-async function toGlb(object) {
+async function toGlb(object, animations = []) {
   const exporter = new GLTFExporter();
-  return exporter.parseAsync(object, { binary: true, onlyVisible: true });
+  return exporter.parseAsync(object, { binary: true, onlyVisible: true, animations });
 }
 
-// Turn one model file (plus the other files around it) into GLB bytes.
-async function modelToGlb(entry, entries) {
-  const kind = ext(entry.path);
-  if (kind === 'glb') return entry.data.buffer.slice(entry.data.byteOffset, entry.data.byteOffset + entry.data.byteLength);
+const bytesOf = (u8) => u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
 
+function hasMesh(obj) {
+  let found = false;
+  obj.traverse((o) => { if (o.isMesh) found = true; });
+  return found;
+}
+
+// Give clips with a meaningless name ("mixamo.com", "Take 001") the file's name.
+function nameClips(clips, fileName) {
+  clips = clips.filter((c) => c.tracks.length && c.duration > 0); // FBX files often carry an empty "Take 001"
+  const base = prettyName(fileName);
+  const generic = clips.filter((c) => !c.name || GENERIC_CLIP.test(c.name));
+  generic.forEach((c, i) => { c.name = generic.length > 1 ? `${base} ${i + 1}` : base; });
+  return clips;
+}
+
+export function guessIdle(names = []) {
+  return names.find((n) => /idle/i.test(n)) || names.find((n) => /stand|breath|survey|look/i.test(n))
+    || names.find((n) => !ONE_SHOT.test(n) && !/walk|run|crawl|crouch|sneak|jog|sprint|swim|fly/i.test(n))
+    || null;
+}
+
+// Bone names differ in small ways between files ("mixamorig:Hips",
+// "mixamorigHips", "mixamorig1:Hips"). Point each track of a clip at the
+// matching bone of the model, and drop tracks for bones it doesn't have.
+function retarget(clip, scene) {
+  const exact = new Set();
+  const loose = new Map();
+  const key = (n) => n.replace(/^.*[:|]/, '').replace(/^mixamorig\d*/i, '').toLowerCase();
+  scene.traverse((o) => { if (o.name) { exact.add(o.name); if (!loose.has(key(o.name))) loose.set(key(o.name), o.name); } });
+  const c = clip.clone();
+  const total = c.tracks.length;
+  c.tracks = c.tracks.filter((t) => {
+    const dot = t.name.lastIndexOf('.');
+    const node = t.name.slice(0, dot);
+    const target = exact.has(node) ? node : exact.has(THREE.PropertyBinding.sanitizeNodeName(node))
+      ? THREE.PropertyBinding.sanitizeNodeName(node) : loose.get(key(node));
+    if (!target) return false;
+    t.name = target + t.name.slice(dot);
+    return true;
+  });
+  return c.tracks.length >= Math.max(1, total * 0.3) ? c : null;
+}
+
+// Read one model file (plus the other files around it): { object, clips }.
+async function parseModel(entry, entries) {
+  const kind = ext(entry.path);
   const manager = folderManager(entries);
   try {
-    if (kind === 'gltf') {
+    if (kind === 'glb' || kind === 'gltf') {
       const loader = new GLTFLoader(manager);
-      const gltf = await loader.parseAsync(strFromU8(entry.data), '');
-      return await toGlb(gltf.scene);
+      const gltf = await loader.parseAsync(kind === 'glb' ? bytesOf(entry.data) : strFromU8(entry.data), '');
+      return { object: gltf.scene, clips: nameClips(gltf.animations || [], entry.path) };
     }
+    if (kind === 'fbx') {
+      const wait = settled(manager);
+      const object = new FBXLoader(manager).parse(bytesOf(entry.data), '');
+      await wait;
+      return { object, clips: nameClips(object.animations || [], entry.path) };
+    }
+    return { object: await parseObj(entry, entries, manager), clips: [] };
+  } finally {
+    manager.dispose();
+  }
+}
+
+// Turn one model file into GLB bytes: { glb, clips }, or { animationOnly, clips }
+// when the file has animations but no model.
+async function modelToGlb(entry, entries) {
+  const kind = ext(entry.path);
+  const { object, clips } = await parseModel(entry, entries);
+  if (!hasMesh(object)) {
+    if (clips.length) return { animationOnly: true, clips };
+    throw new Error('no model inside');
+  }
+  // keep a .glb exactly as it came
+  const glb = kind === 'glb' ? bytesOf(entry.data) : await toGlb(object, clips);
+  return { glb, clips };
+}
+
+async function parseObj(entry, entries, manager) {
+  {
     // OBJ, with its .mtl materials when the pack includes them
     const text = strFromU8(entry.data);
     const objLoader = new OBJLoader(manager);
@@ -147,10 +231,37 @@ async function modelToGlb(entry, entries) {
     }
     const obj = objLoader.parse(text);
     await wait;
-    return await toGlb(obj);
-  } finally {
-    manager.dispose();
+    return obj;
   }
+}
+
+// Keep animations on the spot: drop the sideways movement of the root bone,
+// so a walk cycle walks in place instead of off the square.
+function inPlace(clip, rootNames) {
+  const c = clip.clone();
+  for (const track of c.tracks) {
+    const dot = track.name.lastIndexOf('.');
+    if (track.name.slice(dot + 1) !== 'position' || !rootNames.has(track.name.slice(0, dot))) continue;
+    const v = track.values;
+    for (let i = 0; i < v.length; i += 3) {
+      v[i] = v[0];
+      v[i + 2] = v[2];
+    }
+  }
+  return c;
+}
+
+// Show an animated model in its usual pose (not a T-pose) for pictures.
+export function posed(obj) {
+  obj.traverse((o) => {
+    const a = o.userData.anim;
+    if (!a?.clips?.length) return;
+    const clip = a.clips.find((c) => c.name === a.idle) || a.clips[0];
+    const mixer = new THREE.AnimationMixer(a.root);
+    mixer.clipAction(clip).play();
+    mixer.update(Math.min(0.4, clip.duration / 2));
+  });
+  return obj;
 }
 
 // ---- the library ----------------------------------------------------------------
@@ -204,6 +315,8 @@ export class AssetLibrary extends EventTarget {
       map: !!rec.map,
       custom: true,
       kind: rec.kind,
+      clips: rec.clips || [],
+      idle: rec.idle ?? null,
       build: () => this.build(rec.id),
     });
   }
@@ -255,7 +368,11 @@ export class AssetLibrary extends EventTarget {
     const buf = await rec.data.arrayBuffer();
     const gltf = await new GLTFLoader().parseAsync(buf, '');
     const root = gltf.scene;
+    let skinned = false;
+    const rootBones = new Set();
     root.traverse((o) => {
+      if (o.isSkinnedMesh) skinned = true;
+      if (o.isBone && !o.parent?.isBone) rootBones.add(o.name);
       if (o.isMesh) {
         o.castShadow = true;
         o.receiveShadow = true;
@@ -265,7 +382,9 @@ export class AssetLibrary extends EventTarget {
     const box = new THREE.Box3().setFromObject(root);
     const dims = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
-    return { root, dims, offset: new THREE.Vector3(-center.x, -box.min.y, -center.z) };
+    const raw = gltf.animations || [];
+    const clips = rec.inPlace === false ? raw : raw.map((c) => inPlace(c, rootBones));
+    return { root, dims, offset: new THREE.Vector3(-center.x, -box.min.y, -center.z), clips, skinned };
   }
 
   build(id) {
@@ -324,7 +443,7 @@ export class AssetLibrary extends EventTarget {
       items = (manifest.assets || []).map((m) => ({ meta: m, entry: entries.find((e) => e.path === m.file) }));
     } else {
       // Packs often ship each model in several formats; keep the best one.
-      const rank = { glb: 0, gltf: 1, obj: 2 };
+      const rank = { glb: 0, gltf: 1, fbx: 2, obj: 3 };
       const best = new Map();
       for (const e of entries.filter((x) => MODEL_EXT.includes(ext(x.path)))) {
         const key = stripExt(baseName(e.path)).toLowerCase();
@@ -344,6 +463,8 @@ export class AssetLibrary extends EventTarget {
     }
 
     let done = 0;
+    const added = [];
+    const loose = []; // animation-only files waiting for a model
     for (const { entry, meta } of items) {
       const name = meta.name || prettyName(entry?.path || 'asset');
       onProgress(done, items.length, name);
@@ -358,12 +479,35 @@ export class AssetLibrary extends EventTarget {
       try {
         const rec = await this.createRecord(entry, entries, { category: manifest?.name ? meta.category || manifest.name : category, ...meta });
         report.added.push(rec);
+        added.push(rec);
       } catch (err) {
+        if (err.animationOnly) {
+          loose.push({ name: entry.path, clips: err.clips });
+          done++;
+          continue;
+        }
         const msg = /DRACOLoader|KHR_draco|meshopt/i.test(err.message) ? 'uses compressed meshes, which are not supported yet' : err.message;
         report.skipped.push({ name: entry.path, reason: msg });
       }
       done++;
       onProgress(done, items.length, name);
+    }
+
+    // Animation files without a model belong to the character(s) imported with them.
+    if (loose.length) {
+      const targets = added.filter((r) => this.templates.get(r.id)?.skinned);
+      if (!targets.length) {
+        for (const l of loose) report.skipped.push({ name: l.name, reason: 'an animation without a model: add it from a model\'s ✎ editor' });
+      } else {
+        onProgress(items.length, items.length, 'animations');
+        const clips = loose.flatMap((l) => l.clips);
+        let fitted = 0;
+        for (const t of targets) {
+          try { fitted = Math.max(fitted, await this.addClips(t.id, clips)); } catch (err) { console.warn(err); }
+        }
+        if (fitted) report.animations = (report.animations || 0) + fitted;
+        else for (const l of loose) report.skipped.push({ name: l.name, reason: 'its skeleton does not match the models imported with it' });
+      }
     }
   }
 
@@ -388,19 +532,75 @@ export class AssetLibrary extends EventTarget {
       rec.data = new Blob([entry.data], { type: IMAGE_MIME[ext(entry.path)] || 'image/png' });
       if (meta.creature === undefined) rec.creature = rec.style === 'standee';
     } else {
-      rec.data = new Blob([await modelToGlb(entry, entries)], { type: 'model/gltf-binary' });
+      const res = await modelToGlb(entry, entries);
+      if (res.animationOnly) {
+        const err = new Error('animation only');
+        err.animationOnly = true;
+        err.clips = res.clips;
+        throw err;
+      }
+      rec.data = new Blob([res.glb], { type: 'model/gltf-binary' });
+      rec.clips = res.clips.map((c) => c.name);
+      rec.idle = meta.idle !== undefined ? meta.idle : guessIdle(rec.clips);
+      rec.inPlace = meta.inPlace ?? true;
+      if (rec.clips.length && meta.creature === undefined) rec.creature = true;
     }
 
     // Check it loads, guess a sensible size for big models, and draw its picture.
     const t = await this.loadTemplate(rec);
-    if (!isImage && !meta.size) rec.size = guessSize(t.dims);
+    if (!isImage && !meta.size) rec.size = guessSize(t.dims, !!t.clips?.length || t.skinned);
     this.templates.set(rec.id, t);
     this.adopt(rec);
-    rec.thumb = renderThumbnail(buildAsset(rec.id));
+    rec.thumb = renderThumbnail(posed(buildAsset(rec.id)));
     this.adopt(rec);
     await this.save(rec);
     this.emitChange(rec.id, 'add');
     return rec;
+  }
+
+  // ---- animations --------------------------------------------------------------------
+
+  // Add animation clips to a stored model (they must use its bone names, as
+  // animations from the same source, e.g. Mixamo, do).
+  async addClips(id, newClips) {
+    const rec = this.records.get(id);
+    if (!rec || rec.kind !== 'model') return 0;
+    const gltf = await new GLTFLoader().parseAsync(await rec.data.arrayBuffer(), '');
+    const clips = gltf.animations || [];
+    const names = new Set(clips.map((c) => c.name));
+    const fitting = newClips.map((c) => retarget(c, gltf.scene)).filter(Boolean);
+    if (newClips.length && !fitting.length) throw new Error('Those animations are for a different skeleton than this model');
+    for (const c of fitting) {
+      let n = c.name;
+      for (let k = 2; names.has(n); k++) n = `${c.name} ${k}`;
+      c.name = n;
+      names.add(n);
+      clips.push(c);
+    }
+    rec.data = new Blob([await toGlb(gltf.scene, clips)], { type: 'model/gltf-binary' });
+    rec.clips = clips.map((c) => c.name);
+    if (!rec.idle) rec.idle = guessIdle(rec.clips);
+    if (rec.clips.length) rec.creature = rec.creature ?? true;
+    this.templates.delete(id);
+    await this.ensureLoaded(id);
+    rec.thumb = renderThumbnail(posed(buildAsset(id)));
+    this.adopt(rec);
+    await this.save(rec);
+    this.emitChange(id, 'update');
+    return fitting.length;
+  }
+
+  // Animation files picked in the asset editor.
+  async addAnimationFiles(id, files) {
+    const entries = await Promise.all([...files].map(async (f) => ({ path: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
+    const clips = [];
+    for (const e of entries) {
+      if (!ANIM_EXT.includes(ext(e.path))) continue;
+      const res = await parseModel(e, entries);
+      clips.push(...res.clips);
+    }
+    if (!clips.length) throw new Error('No animations found in those files');
+    return this.addClips(id, clips);
   }
 
   // A picture to lay under the grid as the map. Kept with your assets, but not
@@ -428,10 +628,12 @@ export class AssetLibrary extends EventTarget {
   async update(id, patch) {
     const rec = this.records.get(id);
     if (!rec) return;
+    const reload = patch.inPlace !== undefined && patch.inPlace !== rec.inPlace;
     Object.assign(rec, patch);
     this.adopt(rec);
+    if (reload) this.templates.delete(id);
     await this.ensureLoaded(id);
-    rec.thumb = renderThumbnail(buildAsset(id));
+    rec.thumb = renderThumbnail(posed(buildAsset(id)));
     this.adopt(rec);
     await this.save(rec);
     this.emitChange(id, 'update');
@@ -445,7 +647,7 @@ export class AssetLibrary extends EventTarget {
     const draft = { ...rec, ...patch };
     const g = new THREE.Group();
     g.add(draft.kind === 'image' ? buildPicture(draft, t) : buildModel(draft, t));
-    return renderThumbnail(g);
+    return renderThumbnail(posed(g));
   }
 
   async remove(id) {
@@ -519,7 +721,7 @@ export class AssetLibrary extends EventTarget {
       try {
         await this.loadTemplate(rec).then((t) => this.templates.set(rec.id, t));
         this.adopt(rec);
-        rec.thumb = renderThumbnail(buildAsset(rec.id));
+        rec.thumb = renderThumbnail(posed(buildAsset(rec.id)));
         this.adopt(rec);
         await this.save(rec);
         added++;
@@ -534,7 +736,8 @@ export class AssetLibrary extends EventTarget {
 
 // ---- builders ----------------------------------------------------------------------
 
-function guessSize(dims) {
+function guessSize(dims, animated) {
+  if (animated) return 1; // characters: arms out in a T-pose are not a building
   const footprint = Math.max(dims.x, dims.z);
   // Unit-less models: assume metres when it looks like a building (wider than tall).
   if (footprint > 3 && dims.x > dims.y) return Math.min(6, Math.max(1, Math.round(footprint / 1.5)));
@@ -553,6 +756,7 @@ function buildModel(rec, t) {
   outer.add(centred);
   outer.rotation.y = (rec.turn || 0) * DEG;
   outer.scale.setScalar(fit * (rec.scale || 1));
+  if (t.clips?.length) outer.userData.anim = { root: inner, clips: t.clips, idle: rec.idle ?? null };
   if (rec.creature) outer.position.y = 0.08; // stand on the base
   return outer;
 }

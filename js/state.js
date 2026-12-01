@@ -88,6 +88,8 @@ export class TableState extends EventTarget {
       hidden: fields.hidden ?? false,
       notes: fields.notes ?? '',
       solid: fields.solid ?? false,
+      // looping animation: null = the asset's default, '' = stand still
+      anim: fields.anim ?? null,
     };
     this.pieces.set(piece.id, piece);
     this.emit('add', { piece });

@@ -36,11 +36,18 @@ terrain from the library, and move them around as the game goes.
 - **Solid pieces**: tick "Solid" on a piece (crates, barrels, chests, walls
   and rocks start solid) and anything moved onto it stands on top instead of
   sharing its space. Stacks settle back down when a piece underneath moves.
-- **Your own assets** (step 2): import 3D models (`.glb`, `.gltf`, `.obj`),
+- **Your own assets** (step 2): import 3D models (`.glb`, `.gltf`, `.fbx`, `.obj`),
   pictures (as a standing figure, round token or floor tile) or a whole `.zip`
   asset pack. Imported assets are kept in the browser, can be renamed,
   recategorised, resized, scaled and turned, and can be exported as a pack.
   Exported scene files include the imported assets they use.
+- **Animated models**: animations that come with a model (glTF or FBX, for
+  example from Mixamo) play on the map. An idle animation plays by default;
+  each piece can loop a different one or stand still, and the ▶ buttons in the
+  piece panel play an animation once (attack, cast…) before going back. More
+  animation files for the same character (Mixamo "without skin" downloads)
+  can be added from the asset's ✎ editor, or imported in the same folder or
+  `.zip` as the model. Walk and run cycles are kept on their square.
 
 Press **?** in the app for the full list of controls.
 

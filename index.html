@@ -157,6 +157,12 @@
             <button id="insp-rot-right" title="Turn right (E)">⟳</button>
             <span id="insp-facing" class="muted"></span>
           </div>
+          <div id="insp-anim-box" hidden>
+            <label>Animation
+              <select id="insp-anim" title="What this piece keeps doing on the map"></select>
+            </label>
+            <div id="insp-cues" class="cues" title="Play once, then go back to the animation above"></div>
+          </div>
           <label>GM notes <textarea id="insp-notes" rows="2" placeholder="HP, conditions, anything to remember"></textarea></label>
           <div class="row buttons">
             <button id="insp-focus">Center view</button>
@@ -211,6 +217,16 @@
           <label class="check">Base colour <input id="ad-accent" type="color"></label>
         </div>
         <label class="check" title="New pieces of this asset start out solid: other pieces moved onto them stand on top"><input id="ad-solid" type="checkbox"> Solid: other pieces stack on top</label>
+        <fieldset class="model-only ad-anim">
+          <legend>Animations <span id="ad-anim-count" class="muted"></span></legend>
+          <div class="row">
+            <label>Plays by default <select id="ad-idle"></select></label>
+            <label class="check" title="Walk and run cycles stay on their square instead of wandering off it"><input id="ad-inplace" type="checkbox"> Keep in place</label>
+          </div>
+          <button id="ad-add-anim" type="button">Add animation files…</button>
+          <input id="ad-anim-file" type="file" accept=".fbx,.glb,.gltf" multiple hidden>
+          <p class="muted small">For example Mixamo downloads (FBX, “without skin”) made for the same character.</p>
+        </fieldset>
       </div>
     </div>
     <div class="dialog-buttons">
