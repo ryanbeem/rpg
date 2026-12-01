@@ -98,6 +98,99 @@ function run(db, mode, fn) {
 
 // ---- model loading -------------------------------------------------------------
 
+// The file in an in-memory folder that a model refers to by a relative path.
+function findEntry(entries, url) {
+  let clean = url;
+  try { clean = decodeURIComponent(url); } catch { /* keep as is */ }
+  clean = clean.replace(/^(\.\/)+/, '').replace(/\\/g, '/').toLowerCase();
+  return entries.find((e) => e.path.toLowerCase().endsWith(clean))
+    || entries.find((e) => baseName(e.path).toLowerCase() === baseName(clean)) || null;
+}
+
+function dataUriBytes(uri) {
+  const comma = uri.indexOf(',');
+  const head = uri.slice(5, comma);
+  const body = uri.slice(comma + 1);
+  if (!/;base64$/i.test(head)) return { bytes: strToU8(decodeURIComponent(body)), mime: head.split(';')[0] };
+  const bin = atob(body);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { bytes, mime: head.replace(/;base64$/i, '') };
+}
+
+// Pack a .gltf and the buffers and pictures it points at (embedded data: links
+// or files next to it) into one .glb, so loading it needs no fetching. Some
+// pages (like the app preview) are not allowed to fetch data: links.
+function gltfToGlb(entry, entries) {
+  const json = JSON.parse(strFromU8(entry.data));
+  const parts = [];
+  let length = 0;
+  const append = (bytes) => {
+    const offset = length;
+    parts.push(bytes);
+    length += bytes.length;
+    const pad = (4 - (length % 4)) % 4;
+    if (pad) { parts.push(new Uint8Array(pad)); length += pad; }
+    return offset;
+  };
+  const load = (uri) => {
+    if (/^data:/i.test(uri)) return dataUriBytes(uri);
+    const e = findEntry(entries, uri);
+    if (!e) throw new Error(`missing file ${uri}`);
+    return { bytes: e.data, mime: /\.png$/i.test(uri) ? 'image/png' : 'image/jpeg' };
+  };
+  const bufferOffsets = (json.buffers || []).map((b) => (b.uri !== undefined ? append(load(b.uri).bytes) : null));
+  if (bufferOffsets.some((o) => o === null)) return null; // already a .glb-style buffer: leave it
+  for (const v of json.bufferViews || []) {
+    v.byteOffset = (v.byteOffset || 0) + bufferOffsets[v.buffer];
+    v.buffer = 0;
+  }
+  json.bufferViews = json.bufferViews || [];
+  for (const img of json.images || []) {
+    if (img.uri === undefined) continue;
+    let res;
+    try { res = load(img.uri); } catch { continue; } // a missing picture just leaves the model untextured
+    img.bufferView = json.bufferViews.length;
+    json.bufferViews.push({ buffer: 0, byteOffset: append(res.bytes), byteLength: res.bytes.length });
+    img.mimeType = img.mimeType || res.mime;
+    delete img.uri;
+  }
+  json.buffers = length ? [{ byteLength: length }] : [];
+  const bin = new Uint8Array(length);
+  let at = 0;
+  for (const part of parts) { bin.set(part, at); at += part.length; }
+  let jsonBytes = strToU8(JSON.stringify(json));
+  const jpad = (4 - (jsonBytes.length % 4)) % 4;
+  if (jpad) { const j = new Uint8Array(jsonBytes.length + jpad).fill(0x20); j.set(jsonBytes); jsonBytes = j; }
+  const total = 12 + 8 + jsonBytes.length + (length ? 8 + length : 0);
+  const out = new Uint8Array(total);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, 0x46546c67, true); // 'glTF'
+  dv.setUint32(4, 2, true);
+  dv.setUint32(8, total, true);
+  dv.setUint32(12, jsonBytes.length, true);
+  dv.setUint32(16, 0x4e4f534a, true); // 'JSON'
+  out.set(jsonBytes, 20);
+  if (length) {
+    const o = 20 + jsonBytes.length;
+    dv.setUint32(o, length, true);
+    dv.setUint32(o + 4, 0x004e4942, true); // 'BIN'
+    out.set(bin, o + 8);
+  }
+  return out;
+}
+
+// GLTFLoader that reads pictures with <img> rather than fetch(), which some
+// pages (like the app preview) don't allow for blob: and data: links.
+function gltfLoader(manager) {
+  const loader = new GLTFLoader(manager);
+  loader.register((parser) => {
+    parser.textureLoader = new THREE.TextureLoader(parser.options.manager);
+    return { name: 'rpg_img_textures' };
+  });
+  return loader;
+}
+
 // Loading manager that serves files from an in-memory folder (a zip, or
 // several files picked together) instead of the network.
 function folderManager(entries) {
@@ -105,9 +198,7 @@ function folderManager(entries) {
   const manager = new THREE.LoadingManager();
   manager.setURLModifier((url) => {
     if (/^(data|blob):/.test(url)) return url;
-    const clean = decodeURIComponent(url).replace(/^(\.\/)+/, '').replace(/\\/g, '/').toLowerCase();
-    const entry = entries.find((e) => e.path.toLowerCase().endsWith(clean))
-      || entries.find((e) => baseName(e.path).toLowerCase() === baseName(clean));
+    const entry = findEntry(entries, url);
     if (!entry) return url;
     if (!urls.has(entry.path)) urls.set(entry.path, URL.createObjectURL(new Blob([entry.data])));
     return urls.get(entry.path);
@@ -185,8 +276,12 @@ async function parseModel(entry, entries) {
   const manager = folderManager(entries);
   try {
     if (kind === 'glb' || kind === 'gltf') {
-      const loader = new GLTFLoader(manager);
-      const gltf = await loader.parseAsync(kind === 'glb' ? bytesOf(entry.data) : strFromU8(entry.data), '');
+      const loader = gltfLoader(manager);
+      let packed = null;
+      if (kind === 'gltf') {
+        try { packed = gltfToGlb(entry, entries); } catch (err) { console.warn('Could not pack', entry.path, err); }
+      }
+      const gltf = await loader.parseAsync(kind === 'glb' ? bytesOf(entry.data) : packed ? bytesOf(packed) : strFromU8(entry.data), '');
       return { object: gltf.scene, clips: nameClips(gltf.animations || [], entry.path) };
     }
     if (kind === 'fbx') {
@@ -366,7 +461,7 @@ export class AssetLibrary extends EventTarget {
       }
     }
     const buf = await rec.data.arrayBuffer();
-    const gltf = await new GLTFLoader().parseAsync(buf, '');
+    const gltf = await gltfLoader().parseAsync(buf, '');
     const root = gltf.scene;
     let skinned = false;
     const rootBones = new Set();
@@ -565,7 +660,7 @@ export class AssetLibrary extends EventTarget {
   async addClips(id, newClips) {
     const rec = this.records.get(id);
     if (!rec || rec.kind !== 'model') return 0;
-    const gltf = await new GLTFLoader().parseAsync(await rec.data.arrayBuffer(), '');
+    const gltf = await gltfLoader().parseAsync(await rec.data.arrayBuffer(), '');
     const clips = gltf.animations || [];
     const names = new Set(clips.map((c) => c.name));
     const fitting = newClips.map((c) => retarget(c, gltf.scene)).filter(Boolean);
