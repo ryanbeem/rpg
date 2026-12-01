@@ -11,6 +11,7 @@ import { autoSettle } from './stacking.js';
 import { FogTool, MeasureTool, SHAPES, DIAGONAL_RULES } from './tools.js';
 import { roll, describe } from './dice.js';
 import { esc } from './ui.js';
+import { openLink } from './link.js';
 
 const $ = (sel) => document.querySelector(sel);
 const AUTOSAVE_KEY = 'rpgaid.autosave';
@@ -311,6 +312,7 @@ function doRoll(expr) {
   // big result on the map; secret rolls only show in the panel
   if (!secret) {
     diceShow.innerHTML = `<div class="who">${esc(expr)}</div><div class="big">${result.total}</div><div class="detail">${detail}</div>`;
+    link.send({ type: 'dice', html: diceShow.innerHTML });
     diceShow.hidden = false;
     diceShow.style.animation = 'none';
     void diceShow.offsetWidth;
@@ -433,6 +435,35 @@ $('#btn-tv').addEventListener('click', () => setTv(true));
 $('#btn-tv-exit').addEventListener('click', () => setTv(false));
 document.addEventListener('fullscreenchange', () => {
   if (!document.fullscreenElement && document.body.classList.contains('tv')) setTv(false);
+});
+
+// ---- TV window ----------------------------------------------------------------
+// A second window showing the players' view, kept in step over a
+// BroadcastChannel. Drag it onto the TV and press Full screen there.
+
+const link = openLink((msg) => {
+  if (msg.type === 'hello') sendScene();
+});
+let scenePending = 0;
+function sendScene() {
+  if (scenePending) return;
+  scenePending = requestAnimationFrame(() => {
+    scenePending = 0;
+    link.send({ type: 'scene', scene: state.toJSON() });
+  });
+}
+state.addEventListener('change', sendScene);
+library.addEventListener('change', (e) => { if (e.detail.type !== 'loaded') link.send({ type: 'library' }); });
+const cueHere = board.cue.bind(board);
+board.cue = (id, clip) => {
+  link.send({ type: 'cue', id, clip });
+  return cueHere(id, clip);
+};
+$('#btn-tv-window').addEventListener('click', () => {
+  if (!link.available) { toast('This browser can\'t link windows; use TV mode instead.', 4000); return; }
+  const w = window.open('tv.html', 'rpgaid-tv', 'popup,width=1280,height=720');
+  if (!w) toast('The browser blocked the new window. Allow pop-ups for this site and try again.', 5000);
+  else w.focus();
 });
 
 // ---- help & status ----------------------------------------------------------

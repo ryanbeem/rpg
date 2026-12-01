@@ -381,6 +381,34 @@ export class AssetLibrary extends EventTarget {
     }
   }
 
+  // Another window changed the stored assets: pick up what's new, changed or
+  // gone. Returns the ids that changed.
+  async refresh() {
+    if (!this.db) return [];
+    const all = (await run(this.db, 'readonly', (s) => s.getAll())) || [];
+    const changed = [];
+    const ids = new Set();
+    for (const rec of all) {
+      ids.add(rec.id);
+      const cur = this.records.get(rec.id);
+      const same = cur && cur.data?.size === rec.data?.size
+        && JSON.stringify(this.meta(cur)) === JSON.stringify(this.meta(rec));
+      if (same) continue;
+      this.templates.delete(rec.id);
+      this.loading.delete(rec.id);
+      this.adopt(rec);
+      changed.push(rec.id);
+    }
+    for (const id of [...this.records.keys()]) {
+      if (ids.has(id)) continue;
+      this.records.delete(id);
+      this.templates.delete(id);
+      unregisterAsset(id);
+      changed.push(id);
+    }
+    return changed;
+  }
+
   get available() {
     return !!this.db;
   }

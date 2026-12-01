@@ -17,7 +17,11 @@ terrain from the library, and move them around as the game goes.
   "hidden from players" switch.
 - **On the table** list of every piece with its grid square, controller and
   hidden status. Click one to select it and center the view.
-- **TV mode**: full screen with no panels. Hidden pieces are not drawn.
+- **TV window**: opens the players' view in its own window that follows the
+  GM window live (pieces, fog, map, animations, dice). Drag it onto the TV or
+  second monitor and press Full screen (or double-click it). Hidden pieces and
+  pieces under fog are not drawn. **TV mode** does the same in the GM window
+  itself.
 - **Saving**: the scene saves automatically in the browser. Named scenes can
   be saved and reopened, and exported to or imported from a `.json` file.
 - Undo and redo for every change.
@@ -85,6 +89,7 @@ names, categories, sizes and settings, so it imports exactly as it was.
 | `js/thumbs.js` | Library thumbnails |
 | `js/stacking.js` | Solid pieces and stacking |
 | `js/tools.js` | Fog brush and measuring tool |
+| `tv.html`, `js/tv.js`, `js/link.js` | The TV window and how windows on the same computer stay in step |
 | `js/dice.js` | Dice expressions and rolling |
 | `js/board.js` | The 3D scene: camera, lights, mat, and drawing the pieces |
 | `js/interaction.js` | Mouse, touch and keyboard |

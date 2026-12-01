@@ -226,6 +226,33 @@ export class TableState extends EventTarget {
     this.emit('reset');
   }
 
+  // Bring this table in line with a snapshot from another window (toJSON
+  // output), changing only what differs so the 3D view doesn't rebuild.
+  applySnapshot(data) {
+    if (!data || !Array.isArray(data.pieces)) return;
+    const { fog, ...board } = { cols: 24, rows: 18, theme: 'grass', fog: null, background: null, ...(data.board || {}) };
+    const { fog: oldFog, ...oldBoard } = this.board;
+    const boardChanged = JSON.stringify(board) !== JSON.stringify(oldBoard);
+    const fogChanged = JSON.stringify(fog) !== JSON.stringify(oldFog);
+    if (boardChanged || fogChanged) {
+      this.board = { ...board, fog: fog ? { ...fog } : null };
+      if (boardChanged) this.emit('board', { board: this.board });
+      else this.emit('fog', { all: true });
+    }
+    const seen = new Set();
+    for (const p of data.pieces) {
+      if (!p?.id || !p.assetId) continue;
+      seen.add(p.id);
+      const cur = this.pieces.get(p.id);
+      if (!cur) { this.add(p); continue; }
+      if (cur.assetId !== p.assetId) { this.remove(p.id); this.add(p); continue; }
+      const patch = {};
+      for (const [k, v] of Object.entries(p)) if (cur[k] !== v) patch[k] = v;
+      if (Object.keys(patch).length) this.update(p.id, patch);
+    }
+    for (const id of [...this.pieces.keys()]) if (!seen.has(id)) this.remove(id);
+  }
+
   // ---- undo -----------------------------------------------------------------
 
   checkpoint() {
