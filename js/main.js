@@ -1,6 +1,7 @@
 // App wiring: table state, 3D board, input, panels, toolbar and saving.
 
 import { TableState, BOARD_THEMES } from './state.js';
+import { GRID_TYPES } from './grid.js';
 import { Board } from './board.js';
 import { Interaction } from './interaction.js';
 import { Panels } from './ui.js';
@@ -405,6 +406,16 @@ $('#btn-redo').addEventListener('click', () => state.redo() || toast('Nothing to
 themeSel.innerHTML = Object.entries(BOARD_THEMES).map(([k, t]) => `<option value="${k}">${t.name}</option>`).join('');
 syncBoardControls();
 themeSel.addEventListener('change', () => { state.checkpoint(); state.setBoard({ theme: themeSel.value }); });
+const gridSel = $('#board-grid');
+gridSel.innerHTML = Object.entries(GRID_TYPES).map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
+gridSel.addEventListener('change', () => {
+  state.checkpoint();
+  state.setBoard({ gridType: gridSel.value });
+  syncBoardControls();
+  board.view3D();
+  toast(`This map now uses ${GRID_TYPES[gridSel.value].toLowerCase()}. Ctrl+Z switches back.`);
+});
+syncBoardControls();
 
 function applyBoardSize() {
   const cols = Math.max(4, Math.min(80, Number($('#board-cols').value) || 24));
@@ -419,6 +430,11 @@ $('#board-rows').addEventListener('change', applyBoardSize);
 
 function syncBoardControls() {
   themeSel.value = state.board.theme;
+  $('#board-grid').value = state.board.gridType || 'square';
+  // words that depend on the grid
+  const hex = state.board.gridType === 'hex';
+  for (const o of $('#fog-brush').options) o.textContent = `${o.value} ${hex ? (o.value === '1' ? 'hex' : 'hexes') : (o.value === '1' ? 'square' : 'squares')}`;
+  $('#measure-rule').hidden = hex; // diagonals don't come up on hexes
   $('#board-cols').value = state.board.cols;
   $('#board-rows').value = state.board.rows;
 }
@@ -541,7 +557,7 @@ $('#btn-help').addEventListener('click', () => $('#help').showModal());
 $('#help-close').addEventListener('click', () => $('#help').close());
 
 const hoverEl = $('#hover-cell');
-interaction.addEventListener('hover', (e) => { hoverEl.textContent = e.detail.label ? `Square ${e.detail.label}` : ''; });
+interaction.addEventListener('hover', (e) => { hoverEl.textContent = e.detail.label ? `${state.board.gridType === 'hex' ? 'Hex' : 'Square'} ${e.detail.label}` : ''; });
 interaction.addEventListener('placing', (e) => {
   $('#placing-hint').hidden = !e.detail.assetId;
 });

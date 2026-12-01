@@ -102,7 +102,10 @@ export class Board {
   // ---- the mat --------------------------------------------------------------
 
   buildMat() {
-    const { cols, rows, theme } = this.state.board;
+    const { theme } = this.state.board;
+    const grid = this.state.grid;
+    const cols = grid.width; // the mat's size in world units (hex boards are a little wider)
+    const rows = grid.height;
     const t = BOARD_THEMES[theme] || BOARD_THEMES.grass;
     this.mat.clear();
 
@@ -124,11 +127,7 @@ export class Board {
     under.position.y = -0.004;
     this.mat.add(under);
 
-    const pts = [];
-    const hx = cols / 2;
-    const hz = rows / 2;
-    for (let c = 0; c <= cols; c++) pts.push(-hx + c, 0, -hz, -hx + c, 0, hz);
-    for (let r = 0; r <= rows; r++) pts.push(-hx, 0, -hz + r, hx, 0, -hz + r);
+    const pts = grid.lines();
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
     const light = new THREE.Color(t.surface).getHSL({}).l > 0.6;
@@ -165,25 +164,37 @@ export class Board {
 
   buildFog() {
     const { cols, rows } = this.state.board;
+    const grid = this.state.grid;
     if (this.fogMesh) {
       this.scene.remove(this.fogMesh);
       this.fogMesh.geometry.dispose();
       this.fogMesh.material.alphaMap?.dispose();
       this.fogMesh.material.dispose();
     }
-    const data = new Uint8Array(cols * rows * 4);
-    const tex = new THREE.DataTexture(data, cols, rows, THREE.RGBAFormat);
-    tex.magFilter = THREE.NearestFilter;
-    tex.minFilter = THREE.NearestFilter;
-    const m = new THREE.Mesh(
-      new THREE.PlaneGeometry(cols, rows),
-      new THREE.MeshBasicMaterial({ color: '#07080a', alphaMap: tex, transparent: true, depthWrite: false }),
-    );
-    m.rotation.x = -Math.PI / 2;
+    let m;
+    if (grid.kind === 'hex') {
+      // one hexagon per cell; revealed ones are shrunk to nothing
+      const shape = new THREE.Shape(grid.cellOutline(1.002).map(([x, z]) => new THREE.Vector2(x, z)));
+      const geo = new THREE.ShapeGeometry(shape);
+      geo.rotateX(Math.PI / 2);
+      m = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: '#07080a', transparent: true, depthWrite: false, side: THREE.DoubleSide }), cols * rows);
+      m.frustumCulled = false;
+      this.fogData = null;
+    } else {
+      const data = new Uint8Array(cols * rows * 4);
+      const tex = new THREE.DataTexture(data, cols, rows, THREE.RGBAFormat);
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.NearestFilter;
+      m = new THREE.Mesh(
+        new THREE.PlaneGeometry(cols, rows),
+        new THREE.MeshBasicMaterial({ color: '#07080a', alphaMap: tex, transparent: true, depthWrite: false }),
+      );
+      m.rotation.x = -Math.PI / 2;
+      this.fogData = data;
+    }
     m.position.y = 0.016;
     m.renderOrder = 1;
     this.fogMesh = m;
-    this.fogData = data;
     this.scene.add(m);
     this.updateFog();
   }
@@ -194,16 +205,31 @@ export class Board {
     const on = !!fog?.on;
     this.fogMesh.visible = on;
     if (on) {
-      const d = this.fogData;
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          // texture row 0 is the bottom of the plane (the last board row)
-          const i = ((rows - 1 - r) * cols + c) * 4;
-          const v = fog.cells[r * cols + c] === '1' ? 255 : 0;
-          d[i] = d[i + 1] = d[i + 2] = d[i + 3] = v;
+      if (this.fogMesh.isInstancedMesh) {
+        const grid = this.state.grid;
+        const mtx = new THREE.Matrix4();
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const i = r * cols + c;
+            const { x, z } = grid.center(c, r);
+            mtx.makeTranslation(x, 0, z);
+            if (fog.cells[i] !== '1') mtx.scale(new THREE.Vector3(0, 0, 0));
+            this.fogMesh.setMatrixAt(i, mtx);
+          }
         }
+        this.fogMesh.instanceMatrix.needsUpdate = true;
+      } else {
+        const d = this.fogData;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            // texture row 0 is the bottom of the plane (the last board row)
+            const i = ((rows - 1 - r) * cols + c) * 4;
+            const v = fog.cells[r * cols + c] === '1' ? 255 : 0;
+            d[i] = d[i + 1] = d[i + 2] = d[i + 3] = v;
+          }
+        }
+        this.fogMesh.material.alphaMap.needsUpdate = true;
       }
-      this.fogMesh.material.alphaMap.needsUpdate = true;
       this.fogMesh.material.opacity = this.playerView ? 1 : 0.55;
     }
     this.syncAll();
@@ -229,14 +255,14 @@ export class Board {
   // ---- camera ---------------------------------------------------------------
 
   view3D() {
-    const span = Math.max(this.state.board.cols, this.state.board.rows);
+    const span = Math.max(this.state.grid.width, this.state.grid.height);
     this.controls.target.set(0, 0, 0);
     this.camera.position.set(0, span * 0.75, span * 0.85);
     this.controls.update();
   }
 
   viewTop() {
-    const span = Math.max(this.state.board.cols, this.state.board.rows * 1.4);
+    const span = Math.max(this.state.grid.width, this.state.grid.height * 1.4);
     this.controls.target.set(0, 0, 0);
     this.camera.position.set(0, span * 1.25, 0.01);
     this.controls.update();

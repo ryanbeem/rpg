@@ -14,17 +14,10 @@ export class FogTool {
   }
 
   squaresAround(p) {
-    const { c, r } = this.state.cellAt(p.x, p.z);
-    const k = Math.floor(this.brush / 2);
-    const out = [];
-    for (let dc = -k; dc <= k; dc++) {
-      for (let dr = -k; dr <= k; dr++) {
-        // round brush for the bigger sizes
-        if (this.brush > 3 && Math.hypot(dc, dr) > k + 0.5) continue;
-        out.push([c + dc, r + dr]);
-      }
-    }
-    return out;
+    const grid = this.state.grid;
+    const { c, r } = grid.cellAt(p.x, p.z);
+    // round brush for the bigger sizes (hex brushes are round anyway)
+    return grid.cellsWithin(c, r, Math.floor(this.brush / 2), this.brush > 3);
   }
 
   down(p, e) {
@@ -86,20 +79,25 @@ export class MeasureTool {
     this.cells = null;
   }
 
-  // centre of the square under a point
+  // centre of the cell under a point
   snap(p) {
-    const { c, r } = this.state.cellAt(p.x, p.z);
-    const { cols, rows } = this.state.board;
-    return { c, r, x: c - cols / 2 + 0.5, z: r - rows / 2 + 0.5 };
+    const grid = this.state.grid;
+    const { c, r } = grid.cellAt(p.x, p.z);
+    return { c, r, ...grid.center(c, r) };
   }
 
-  gridDistance(dc, dr) {
-    const a = Math.abs(dc);
-    const b = Math.abs(dr);
+  // distance in feet between two cells
+  gridDistance(a, b) {
     const fps = this.feetPerSquare;
-    if (this.rule === 'alternate') return (Math.max(a, b) + Math.floor(Math.min(a, b) / 2)) * fps;
-    if (this.rule === 'exact') return Math.round(Math.hypot(a, b) * fps);
-    return Math.max(a, b) * fps;
+    if (this.state.grid.kind === 'hex') {
+      if (this.rule === 'exact') return Math.round(Math.hypot(a.x - b.x, a.z - b.z) * fps);
+      return this.state.grid.distance(a, b) * fps;
+    }
+    const x = Math.abs(a.c - b.c);
+    const y = Math.abs(a.r - b.r);
+    if (this.rule === 'alternate') return (Math.max(x, y) + Math.floor(Math.min(x, y) / 2)) * fps;
+    if (this.rule === 'exact') return Math.round(Math.hypot(x, y) * fps);
+    return Math.max(x, y) * fps;
   }
 
   down(p) {
@@ -131,31 +129,35 @@ export class MeasureTool {
     const b = this.snap(p);
     this.clear();
     this.start = a;
-    const dc = b.c - a.c;
-    const dr = b.r - a.r;
+    const grid = this.state.grid;
+    const hex = grid.kind === 'hex';
     let squares = [];
     let text = '';
     let labelAt = new THREE.Vector3(b.x, 0, b.z);
 
     if (this.shape === 'ruler') {
-      squares = lineSquares(a.c, a.r, b.c, b.r);
-      text = `${this.gridDistance(dc, dr)} ft`;
+      squares = grid.line(a, b);
+      text = `${this.gridDistance(a, b)} ft`;
       this.addSegment(a.x, a.z, b.x, b.z);
     } else if (this.shape === 'circle') {
-      const radiusSq = Math.max(1, Math.round(Math.hypot(dc, dr)));
-      squares = this.within(a, (c, r) => Math.hypot(c - a.c, r - a.r) <= radiusSq + 0.01);
+      const radiusSq = Math.max(1, hex ? grid.distance(a, b) : Math.round(Math.hypot(b.c - a.c, b.r - a.r)));
+      squares = hex
+        ? grid.cellsWithin(a.c, a.r, radiusSq)
+        : this.within(a, (c, r) => Math.hypot(c - a.c, r - a.r) <= radiusSq + 0.01);
       text = `${radiusSq * this.feetPerSquare} ft radius`;
       this.addRing(a.x, a.z, radiusSq + 0.5);
       this.addSegment(a.x, a.z, b.x, b.z);
     } else if (this.shape === 'cone') {
-      const len = Math.max(1, Math.round(Math.hypot(dc, dr)));
-      const ang = dc === 0 && dr === 0 ? 0 : Math.atan2(dr, dc);
+      // worked out on cell centres, so it suits squares and hexes alike
+      const len = Math.max(1, hex ? grid.distance(a, b) : Math.round(Math.hypot(b.c - a.c, b.r - a.r)));
+      const ang = b.x === a.x && b.z === a.z ? 0 : Math.atan2(b.z - a.z, b.x - a.x);
       squares = this.within(a, (c, r) => {
-        const vx = c - a.c;
-        const vr = r - a.r;
-        const d = Math.hypot(vx, vr);
-        if (d === 0 || d > len + 0.01) return false;
-        let diff = Math.atan2(vr, vx) - ang;
+        const o = grid.center(c, r);
+        const vx = o.x - a.x;
+        const vz = o.z - a.z;
+        const d = Math.hypot(vx, vz);
+        if (d < 1e-6 || d > len + 0.01) return false;
+        let diff = Math.atan2(vz, vx) - ang;
         diff = Math.atan2(Math.sin(diff), Math.cos(diff));
         return Math.abs(diff) <= CONE_HALF_ANGLE + 0.02;
       });
@@ -168,19 +170,17 @@ export class MeasureTool {
       this.addSegment(a.x, a.z, a.x + ex - px, a.z + ez - pz);
       this.addSegment(a.x + ex + px, a.z + ez + pz, a.x + ex - px, a.z + ez - pz);
     } else {
-      const c0 = Math.min(a.c, b.c);
-      const c1 = Math.max(a.c, b.c);
-      const r0 = Math.min(a.r, b.r);
-      const r1 = Math.max(a.r, b.r);
-      for (let c = c0; c <= c1; c++) for (let r = r0; r <= r1; r++) squares.push([c, r]);
-      const w = (c1 - c0 + 1) * this.feetPerSquare;
-      const h = (r1 - r0 + 1) * this.feetPerSquare;
+      const x0 = Math.min(a.x, b.x) - 0.5;
+      const x1 = Math.max(a.x, b.x) + 0.5;
+      const z0 = Math.min(a.z, b.z) - (hex ? 0.5 : 0.5);
+      const z1 = Math.max(a.z, b.z) + 0.5;
+      squares = this.within(a, (c, r) => {
+        const o = grid.center(c, r);
+        return o.x > x0 + 0.01 && o.x < x1 - 0.01 && o.z > z0 + 0.01 && o.z < z1 - 0.01;
+      });
+      const w = Math.round(x1 - x0) * this.feetPerSquare;
+      const h = (hex ? Math.round(Math.abs(a.r - b.r) + 1) : Math.round(z1 - z0)) * this.feetPerSquare;
       text = `${w} × ${h} ft`;
-      const { cols, rows } = this.state.board;
-      const x0 = c0 - cols / 2;
-      const z0 = r0 - rows / 2;
-      const x1 = c1 + 1 - cols / 2;
-      const z1 = r1 + 1 - rows / 2;
       this.addSegment(x0, z0, x1, z0);
       this.addSegment(x1, z0, x1, z1);
       this.addSegment(x1, z1, x0, z1);
@@ -203,15 +203,18 @@ export class MeasureTool {
   }
 
   addSquares(squares) {
-    const { cols, rows } = this.state.board;
-    const inside = squares.filter(([c, r]) => c >= 0 && r >= 0 && c < cols && r < rows);
+    const grid = this.state.grid;
+    const inside = squares.filter(([c, r]) => grid.inside(c, r));
     if (!inside.length) return;
-    const geo = new THREE.PlaneGeometry(0.94, 0.94);
-    geo.rotateX(-Math.PI / 2);
+    const shape = new THREE.Shape(grid.cellOutline(0.94).map(([x, z]) => new THREE.Vector2(x, z)));
+    const geo = new THREE.ShapeGeometry(shape);
+    geo.rotateX(Math.PI / 2);
     const mesh = new THREE.InstancedMesh(geo, this.cellMat, inside.length);
+    this.cellMat.side = THREE.DoubleSide;
     const m = new THREE.Matrix4();
     inside.forEach(([c, r], i) => {
-      m.makeTranslation(c - cols / 2 + 0.5, 0.022, r - rows / 2 + 0.5);
+      const o = grid.center(c, r);
+      m.makeTranslation(o.x, 0.022, o.z);
       mesh.setMatrixAt(i, m);
     });
     mesh.renderOrder = 2;
@@ -237,24 +240,4 @@ export class MeasureTool {
     m.renderOrder = 3;
     this.group.add(m);
   }
-}
-
-// Squares crossed by a straight line between two squares (Bresenham).
-function lineSquares(c0, r0, c1, r1) {
-  const out = [];
-  let dc = Math.abs(c1 - c0);
-  let dr = -Math.abs(r1 - r0);
-  const sc = c0 < c1 ? 1 : -1;
-  const sr = r0 < r1 ? 1 : -1;
-  let err = dc + dr;
-  let c = c0;
-  let r = r0;
-  for (;;) {
-    out.push([c, r]);
-    if (c === c1 && r === r1) break;
-    const e2 = 2 * err;
-    if (e2 >= dr) { err += dr; c += sc; }
-    if (e2 <= dc) { err += dc; r += sr; }
-  }
-  return out;
 }

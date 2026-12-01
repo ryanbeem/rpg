@@ -7,21 +7,24 @@
 
 const EPS = 0.01;
 
-function overlaps(a, b) {
+function overlaps(a, b, hex) {
   const reach = (a.size + b.size) / 2 - EPS;
+  // hexes: neighbours' centres are 1 apart in every direction
+  if (hex) return Math.hypot(a.x - b.x, a.z - b.z) < reach * 0.98;
   return Math.abs(a.x - b.x) < reach && Math.abs(a.z - b.z) < reach;
 }
 
 // heightOf(id) gives a piece's model height. topId, when given, settles last.
 export function settle(state, heightOf, topId = null) {
   const pieces = [...state.pieces.values()];
+  const hex = state.grid.kind === 'hex';
   pieces.sort((a, b) => (a.id === topId) - (b.id === topId) || (a.y || 0) - (b.y || 0) || (a.id < b.id ? -1 : 1));
   const placed = [];
   const changes = [];
   for (const p of pieces) {
     let y = 0;
     for (const q of placed) {
-      if (q.solid && overlaps(p, q)) y = Math.max(y, q.y + heightOf(q.id));
+      if (q.solid && overlaps(p, q, hex)) y = Math.max(y, q.y + heightOf(q.id));
     }
     placed.push({ id: p.id, x: p.x, z: p.z, size: p.size, solid: !!p.solid, y });
     if (Math.abs((p.y || 0) - y) > 1e-4) changes.push([p.id, y]);

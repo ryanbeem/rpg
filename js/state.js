@@ -2,6 +2,8 @@
 // Everything the 3D view and the side panels show is derived from this,
 // so later steps (online play, permissions) only need to sync this object.
 
+import { gridOf } from './grid.js';
+
 export const SCENE_VERSION = 1;
 
 export const BOARD_THEMES = {
@@ -30,7 +32,7 @@ export function columnLabel(index) {
 export class TableState extends EventTarget {
   constructor() {
     super();
-    this.board = { cols: 24, rows: 18, theme: 'grass', fog: null, background: null };
+    this.board = { cols: 24, rows: 18, theme: 'grass', gridType: 'square', fog: null, background: null };
     this.pieces = new Map();
     this.undoStack = [];
     this.redoStack = [];
@@ -43,33 +45,21 @@ export class TableState extends EventTarget {
 
   // ---- grid helpers -------------------------------------------------------
 
-  // Snap a centre coordinate so a piece of `size` cells sits on the grid,
-  // and keep it on the board.
-  snapAxis(v, size, extent, snap = true) {
-    const half = extent / 2;
-    let out = v;
-    if (snap) {
-      out = size % 2 === 1
-        ? Math.floor(v + half) - half + 0.5
-        : Math.round(v + half) - half;
-    }
-    const min = -half + size / 2;
-    const max = half - size / 2;
-    return Math.min(max, Math.max(min, out));
+  // The grid (squares or hexes) for the current board.
+  get grid() {
+    return gridOf(this.board);
   }
 
+  // Snap a piece's centre so it sits on the grid, and keep it on the board.
   snap(x, z, size = 1, snap = true) {
-    return {
-      x: this.snapAxis(x, size, this.board.cols, snap),
-      z: this.snapAxis(z, size, this.board.rows, snap),
-    };
+    return this.grid.snap(x, z, size, snap);
   }
 
-  // Grid label of the top-left cell a piece covers, e.g. "C7".
+  // Grid label of the cell a piece stands on (top-left one for big pieces on
+  // squares), e.g. "C7".
   cellLabel(x, z, size = 1) {
-    const c = Math.floor(x - size / 2 + this.board.cols / 2 + 0.001);
-    const r = Math.floor(z - size / 2 + this.board.rows / 2 + 0.001);
-    return `${columnLabel(Math.max(0, c))}${Math.max(0, r) + 1}`;
+    const [c, r] = this.grid.label(x, z, size);
+    return `${columnLabel(c)}${r + 1}`;
   }
 
   // ---- pieces ---------------------------------------------------------------
@@ -123,9 +113,11 @@ export class TableState extends EventTarget {
     if (this.board.fog && (old.cols !== this.board.cols || old.rows !== this.board.rows)) {
       this.board.fog = this.remapFog(old, this.board);
     }
-    // keep pieces on the (possibly smaller) board
+    // keep pieces on the (possibly smaller) board; a new kind of grid
+    // moves everything onto the nearest cell
+    const regrid = (old.gridType || 'square') !== (this.board.gridType || 'square');
     for (const p of this.pieces.values()) {
-      const s = this.snap(p.x, p.z, p.size, false);
+      const s = this.snap(p.x, p.z, p.size, regrid);
       p.x = s.x;
       p.z = s.z;
     }
@@ -149,18 +141,13 @@ export class TableState extends EventTarget {
 
   // Square (column, row) under a point on the mat.
   cellAt(x, z) {
-    return { c: Math.floor(x + this.board.cols / 2), r: Math.floor(z + this.board.rows / 2) };
+    return this.grid.cellAt(x, z);
   }
 
   // Is a piece entirely under fog? (A big piece shows if any square is clear.)
   pieceFogged(p) {
     if (!this.board.fog?.on) return false;
-    const c0 = Math.round(p.x - p.size / 2 + this.board.cols / 2);
-    const r0 = Math.round(p.z - p.size / 2 + this.board.rows / 2);
-    for (let c = c0; c < c0 + p.size; c++) {
-      for (let r = r0; r < r0 + p.size; r++) if (!this.isFogged(c, r)) return false;
-    }
-    return true;
+    return this.grid.pieceCells(p).every(([c, r]) => this.isFogged(c, r));
   }
 
   setFogEnabled(on) {
@@ -219,11 +206,16 @@ export class TableState extends EventTarget {
 
   load(data) {
     if (!data || !Array.isArray(data.pieces)) throw new Error('Not a battle mat scene file');
-    this.board = { cols: 24, rows: 18, theme: 'grass', fog: null, background: null, ...(data.board || {}) };
+    this.board = { cols: 24, rows: 18, theme: 'grass', gridType: 'square', fog: null, background: null, ...(data.board || {}) };
     if (this.board.fog && this.board.fog.cells?.length !== this.board.cols * this.board.rows) this.board.fog = null;
     this.pieces = new Map();
     for (const p of data.pieces) {
       if (p && p.assetId) this.pieces.set(p.id || newId(), { ...p, id: p.id || newId() });
+    }
+    // on hexes every piece stands on a hex centre (scenes laid out on squares
+    // move to the nearest one)
+    if (this.board.gridType === 'hex') {
+      for (const p of this.pieces.values()) Object.assign(p, this.snap(p.x, p.z, p.size ?? 1));
     }
     this.emit('reset');
   }
@@ -232,7 +224,7 @@ export class TableState extends EventTarget {
   // output), changing only what differs so the 3D view doesn't rebuild.
   applySnapshot(data) {
     if (!data || !Array.isArray(data.pieces)) return;
-    const { fog, ...board } = { cols: 24, rows: 18, theme: 'grass', fog: null, background: null, ...(data.board || {}) };
+    const { fog, ...board } = { cols: 24, rows: 18, theme: 'grass', gridType: 'square', fog: null, background: null, ...(data.board || {}) };
     const { fog: oldFog, ...oldBoard } = this.board;
     const boardChanged = JSON.stringify(board) !== JSON.stringify(oldBoard);
     const fogChanged = JSON.stringify(fog) !== JSON.stringify(oldFog);

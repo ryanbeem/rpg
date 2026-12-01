@@ -200,7 +200,7 @@ function refreshMine() {
   const img = $('#pl-portrait');
   const src = portrait(piece.assetId);
   if (img.getAttribute('src') !== src) img.src = src;
-  $('#pl-where').innerHTML = `<b>${escapeHtml(piece.name)}</b> · square ${state.cellLabel(piece.x, piece.z, piece.size)} · facing ${facing(piece.rot)}`;
+  $('#pl-where').innerHTML = `<b>${escapeHtml(piece.name)}</b> · ${state.grid.kind === 'hex' ? 'hex' : 'square'} ${state.cellLabel(piece.x, piece.z, piece.size)} · facing ${facing(piece.rot)}`;
   const json = JSON.stringify(piece.sheet);
   if (json !== lastSheetJson) {
     lastSheetJson = json;
