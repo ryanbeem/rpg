@@ -444,3 +444,4 @@ body[data-tab="eyes"] .map-only { display: none; }
 .sheet-hp { flex-wrap: wrap; }
 .sheet.compact .num { width: 54px; }
 .dice-show { top: 4%; }
+.pl-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }

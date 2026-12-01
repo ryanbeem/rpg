@@ -497,10 +497,14 @@ function renderPlayers() {
   $('#pl-status').classList.toggle('error', host.status === 'error');
   const names = host.playerNames;
   const owned = (n) => [...state.pieces.values()].filter((p) => (p.owner || '').toLowerCase() === n.toLowerCase()).map((p) => p.name);
+  const creatures = [...state.pieces.values()].filter((p) => getAsset(p.assetId).creature).sort((a, b) => a.name.localeCompare(b.name));
   $('#pl-list').innerHTML = names.length
     ? names.map((n) => {
       const pcs = owned(n);
-      return `<li><b>${esc(n)}</b> <span class="muted">${pcs.length ? `controls ${esc(pcs.join(', '))}` : 'controls no pieces yet: set a piece\'s "Controlled by" to this name'}</span></li>`;
+      const choices = creatures.filter((p) => (p.owner || '').toLowerCase() !== n.toLowerCase())
+        .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.owner && p.owner !== 'GM' && p.owner !== 'Everyone' ? ` (now ${esc(p.owner)})` : ''}</option>`).join('');
+      return `<li><div><b>${esc(n)}</b> <span class="muted">${pcs.length ? `controls ${esc(pcs.join(', '))}` : 'controls no pieces yet'}</span></div>
+        <select class="pl-assign" data-player="${esc(n)}" aria-label="Give ${esc(n)} a piece"><option value="">Give ${esc(n)} a piece…</option>${choices}</select></li>`;
     }).join('')
     : '<li class="muted">Nobody yet.</li>';
   const count = $('#players-count');
@@ -513,6 +517,13 @@ host.addEventListener('status', renderPlayers);
 state.addEventListener('change', () => { if (plDialog.open) renderPlayers(); });
 $('#btn-players').addEventListener('click', () => { renderPlayers(); plDialog.showModal(); });
 $('#pl-start').addEventListener('click', () => host.start());
+$('#pl-list').addEventListener('change', (e) => {
+  const sel = e.target.closest('.pl-assign');
+  if (!sel?.value) return;
+  state.checkpoint();
+  state.update(sel.value, { owner: sel.dataset.player });
+  toast(`${state.get(sel.value).name} now belongs to ${sel.dataset.player}`);
+});
 $('#pl-stop').addEventListener('click', () => host.stop());
 $('#pl-new').addEventListener('click', () => host.newCode());
 $('#pl-close').addEventListener('click', () => plDialog.close());
