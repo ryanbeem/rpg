@@ -17,7 +17,26 @@ terrain from the library, and move them around as the game goes.
   "hidden from players" switch.
 - **On the table** list of every piece with its grid square, controller and
   hidden status. Click one to select it and center the view.
-- **TV mode**: full screen with no panels. Hidden pieces are not drawn.
+- **TV window**: opens the players' view in its own window that follows the
+  GM window live (pieces, fog, map, animations, dice). Drag it onto the TV or
+  second monitor and press Full screen (or double-click it). Hidden pieces and
+  pieces under fog are not drawn. **TV mode** does the same in the GM window
+  itself.
+- **Players on their own devices**: press **Players** → *Open the room* and
+  give players the room code (or the link). On `player.html` each player
+  joins with their name and gets the players' map, a view through their
+  character's eyes (drag to look around), their character's portrait and a
+  character sheet. They can move and turn the pieces whose *Controlled by*
+  name matches theirs. Devices talk directly over the local network
+  (WebRTC via [PeerJS](https://peerjs.com)); the free PeerJS server is only
+  used to find each other, so the internet is needed to connect. Hidden
+  pieces, pieces under fog, GM notes and other players' sheets are never
+  sent.
+- **Character sheets** laid out like the 5th edition sheet (main page,
+  details and spells), with modifiers, saves, skills, proficiency bonus,
+  initiative, passive Perception and spell DC worked out automatically, plus
+  conditions. The GM sees HP, AC and conditions in the details panel and can
+  open the full sheet.
 - **Saving**: the scene saves automatically in the browser. Named scenes can
   be saved and reopened, and exported to or imported from a `.json` file.
 - Undo and redo for every change.
@@ -31,8 +50,9 @@ terrain from the library, and move them around as the game goes.
     under the grid from the board menu. Set columns and rows to match the
     map's own squares.
   - **Dice** (`R`): d4 to d100, advantage and disadvantage, or any expression
-    like `2d6+3` or `4d6kh3`. Results show big on the map (and on the TV)
-    unless marked secret.
+    like `2d6+3` or `4d6kh3`. Rolls that aren't secret throw big 3D dice onto
+    the map (on the TV window and players' screens too) that land showing the
+    rolled numbers, then the total shows. Untick "3D dice" for just the total.
 - **Solid pieces**: tick "Solid" on a piece (crates, barrels, chests, walls
   and rocks start solid) and anything moved onto it stands on top instead of
   sharing its space. Stacks settle back down when a piece underneath moves.
@@ -85,6 +105,10 @@ names, categories, sizes and settings, so it imports exactly as it was.
 | `js/thumbs.js` | Library thumbnails |
 | `js/stacking.js` | Solid pieces and stacking |
 | `js/tools.js` | Fog brush and measuring tool |
+| `tv.html`, `js/tv.js`, `js/link.js` | The TV window and how windows on the same computer stay in step |
+| `player.html`, `js/player.js`, `js/host.js`, `js/net.js` | The player page, and the GM's side of player connections |
+| `js/sheet.js` | Character sheets |
+| `js/dice3d.js` | The 3D dice |
 | `js/dice.js` | Dice expressions and rolling |
 | `js/board.js` | The 3D scene: camera, lights, mat, and drawing the pieces |
 | `js/interaction.js` | Mouse, touch and keyboard |
@@ -93,6 +117,7 @@ names, categories, sizes and settings, so it imports exactly as it was.
 | `js/demo.js` | The demo scene shown on first open |
 | `vendor/three/` | [three.js](https://threejs.org) r160 and the loaders it needs (MIT licence), included so the app has no outside dependencies |
 | `vendor/fflate/` | [fflate](https://github.com/101arrowz/fflate) 0.8.2 (MIT licence) for reading and writing .zip packs |
+| `vendor/peerjs/` | [PeerJS](https://peerjs.com) 1.5.4 (MIT licence) for player connections |
 
 Everything on the map comes from `TableState`, so the later steps (shared
 online tables, permissions, chat) only need to sync that object.

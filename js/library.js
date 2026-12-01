@@ -68,8 +68,10 @@ function blobToDataUrl(blob) {
   });
 }
 
+// (Not fetch(): some pages may not fetch data: links.)
 async function dataUrlToBlob(url) {
-  return (await fetch(url)).blob();
+  const { bytes, mime } = dataUriBytes(url);
+  return new Blob([bytes], { type: mime });
 }
 
 // ---- IndexedDB ----------------------------------------------------------------
@@ -379,6 +381,34 @@ export class AssetLibrary extends EventTarget {
       console.warn('Imported assets are unavailable in this browser:', err);
       this.db = null;
     }
+  }
+
+  // Another window changed the stored assets: pick up what's new, changed or
+  // gone. Returns the ids that changed.
+  async refresh() {
+    if (!this.db) return [];
+    const all = (await run(this.db, 'readonly', (s) => s.getAll())) || [];
+    const changed = [];
+    const ids = new Set();
+    for (const rec of all) {
+      ids.add(rec.id);
+      const cur = this.records.get(rec.id);
+      const same = cur && cur.data?.size === rec.data?.size
+        && JSON.stringify(this.meta(cur)) === JSON.stringify(this.meta(rec));
+      if (same) continue;
+      this.templates.delete(rec.id);
+      this.loading.delete(rec.id);
+      this.adopt(rec);
+      changed.push(rec.id);
+    }
+    for (const id of [...this.records.keys()]) {
+      if (ids.has(id)) continue;
+      this.records.delete(id);
+      this.templates.delete(id);
+      unregisterAsset(id);
+      changed.push(id);
+    }
+    return changed;
   }
 
   get available() {
@@ -806,6 +836,35 @@ export class AssetLibrary extends EventTarget {
     return out;
   }
 
+  // ---- sharing with player devices ------------------------------------------------
+
+  // One asset as sent to a player's device: its settings plus the file bytes.
+  async forPeer(id) {
+    const rec = this.records.get(id);
+    if (!rec) return null;
+    const { data, created, ...meta } = rec;
+    return { ...meta, bytes: await data.arrayBuffer(), type: data.type };
+  }
+
+  // Use an asset received from the GM (kept in memory only, not saved).
+  adoptRemote(item) {
+    if (!item?.id) return;
+    const { bytes, type, ...meta } = item;
+    const rec = { ...meta, data: new Blob([bytes], { type: type || '' }) };
+    this.templates.delete(rec.id);
+    this.loading.delete(rec.id);
+    this.adopt(rec);
+    this.ensureLoaded(rec.id);
+  }
+
+  // A cheap fingerprint of an asset, so players know when the GM changed it.
+  version(id) {
+    const rec = this.records.get(id);
+    if (!rec) return '';
+    const { data, thumb, created, ...meta } = rec;
+    return `${data?.size || 0}:${JSON.stringify(meta).length}:${hash(JSON.stringify(meta))}`;
+  }
+
   // Add any embedded assets this browser doesn't have yet. Returns how many.
   async installEmbedded(list = []) {
     let added = 0;
@@ -827,6 +886,12 @@ export class AssetLibrary extends EventTarget {
     if (added) this.emitChange(null, 'add');
     return added;
   }
+}
+
+function hash(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) h = (Math.imul(31, h) + str.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
 }
 
 // ---- builders ----------------------------------------------------------------------

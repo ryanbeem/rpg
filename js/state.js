@@ -76,6 +76,7 @@ export class TableState extends EventTarget {
 
   add(fields) {
     const piece = {
+      ...fields, // keep any extra fields (e.g. 'mine' on a player's device)
       id: fields.id || newId(),
       assetId: fields.assetId,
       name: fields.name || 'Piece',
@@ -88,6 +89,7 @@ export class TableState extends EventTarget {
       hidden: fields.hidden ?? false,
       notes: fields.notes ?? '',
       solid: fields.solid ?? false,
+      sheet: fields.sheet ?? null, // character sheet (see sheet.js)
       // looping animation: null = the asset's default, '' = stand still
       anim: fields.anim ?? null,
     };
@@ -224,6 +226,37 @@ export class TableState extends EventTarget {
       if (p && p.assetId) this.pieces.set(p.id || newId(), { ...p, id: p.id || newId() });
     }
     this.emit('reset');
+  }
+
+  // Bring this table in line with a snapshot from another window (toJSON
+  // output), changing only what differs so the 3D view doesn't rebuild.
+  applySnapshot(data) {
+    if (!data || !Array.isArray(data.pieces)) return;
+    const { fog, ...board } = { cols: 24, rows: 18, theme: 'grass', fog: null, background: null, ...(data.board || {}) };
+    const { fog: oldFog, ...oldBoard } = this.board;
+    const boardChanged = JSON.stringify(board) !== JSON.stringify(oldBoard);
+    const fogChanged = JSON.stringify(fog) !== JSON.stringify(oldFog);
+    if (boardChanged || fogChanged) {
+      this.board = { ...board, fog: fog ? { ...fog } : null };
+      if (boardChanged) this.emit('board', { board: this.board });
+      else this.emit('fog', { all: true });
+    }
+    const seen = new Set();
+    for (const p of data.pieces) {
+      if (!p?.id || !p.assetId) continue;
+      seen.add(p.id);
+      const cur = this.pieces.get(p.id);
+      if (!cur) { this.add(p); continue; }
+      if (cur.assetId !== p.assetId) { this.remove(p.id); this.add(p); continue; }
+      const patch = {};
+      for (const [k, v] of Object.entries(p)) {
+        const differs = v && typeof v === 'object' ? JSON.stringify(v) !== JSON.stringify(cur[k]) : cur[k] !== v;
+        if (differs) patch[k] = v;
+      }
+      for (const k of Object.keys(cur)) if (!(k in p) && cur[k] !== undefined) patch[k] = undefined;
+      if (Object.keys(patch).length) this.update(p.id, patch);
+    }
+    for (const id of [...this.pieces.keys()]) if (!seen.has(id)) this.remove(id);
   }
 
   // ---- undo -----------------------------------------------------------------

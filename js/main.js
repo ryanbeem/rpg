@@ -10,7 +10,10 @@ import { getAsset } from './assets.js';
 import { autoSettle } from './stacking.js';
 import { FogTool, MeasureTool, SHAPES, DIAGONAL_RULES } from './tools.js';
 import { roll, describe } from './dice.js';
+import { Dice3D, diceOf, showRoll } from './dice3d.js';
 import { esc } from './ui.js';
+import { openLink } from './link.js';
+import { Host } from './host.js';
 
 const $ = (sel) => document.querySelector(sel);
 const AUTOSAVE_KEY = 'rpgaid.autosave';
@@ -287,7 +290,6 @@ syncFogControls();
 
 const dicePanel = $('#dice-panel');
 const diceShow = $('#dice-show');
-let diceTimer;
 function toggleDice(open = dicePanel.hidden) {
   dicePanel.hidden = !open;
   $('#btn-dice').classList.toggle('on', open);
@@ -310,15 +312,16 @@ function doRoll(expr) {
   while (log.children.length > 30) log.lastChild.remove();
   // big result on the map; secret rolls only show in the panel
   if (!secret) {
-    diceShow.innerHTML = `<div class="who">${esc(expr)}</div><div class="big">${result.total}</div><div class="detail">${detail}</div>`;
-    diceShow.hidden = false;
-    diceShow.style.animation = 'none';
-    void diceShow.offsetWidth;
-    diceShow.style.animation = '';
-    clearTimeout(diceTimer);
-    diceTimer = setTimeout(() => { diceShow.hidden = true; }, 4500);
+    const html = `<div class="who">${esc(expr)}</div><div class="big">${result.total}</div><div class="detail">${detail}</div>`;
+    const dice = $('#dice-3d').checked ? diceOf(result) : [];
+    link.send({ type: 'dice', html, dice });
+    host.broadcast({ type: 'dice', html, dice });
+    showRoll(diceShow, dice3d, html, dice);
   }
 }
+const dice3d = new Dice3D(board);
+$('#dice-3d').checked = store.get('rpgaid.prefs', {}).dice3d !== false;
+$('#dice-3d').addEventListener('change', (e) => store.set('rpgaid.prefs', { ...store.get('rpgaid.prefs', {}), dice3d: e.target.checked }));
 $('#btn-dice').addEventListener('click', () => toggleDice());
 $('#dice-close').addEventListener('click', () => toggleDice(false));
 for (const b of document.querySelectorAll('[data-roll]')) b.addEventListener('click', () => doRoll(b.dataset.roll));
@@ -435,6 +438,92 @@ document.addEventListener('fullscreenchange', () => {
   if (!document.fullscreenElement && document.body.classList.contains('tv')) setTv(false);
 });
 
+// ---- TV window ----------------------------------------------------------------
+// A second window showing the players' view, kept in step over a
+// BroadcastChannel. Drag it onto the TV and press Full screen there.
+
+const link = openLink((msg) => {
+  if (msg.type === 'hello') sendScene();
+});
+let scenePending = 0;
+function sendScene() {
+  if (scenePending) return;
+  // a timer, not requestAnimationFrame: that pauses when this window is behind others
+  scenePending = setTimeout(() => {
+    scenePending = 0;
+    link.send({ type: 'scene', scene: state.toJSON() });
+  }, 33);
+}
+state.addEventListener('change', sendScene);
+library.addEventListener('change', (e) => { if (e.detail.type !== 'loaded') link.send({ type: 'library' }); });
+const cueHere = board.cue.bind(board);
+board.cue = (id, clip) => {
+  link.send({ type: 'cue', id, clip });
+  host.cue(id, clip);
+  return cueHere(id, clip);
+};
+$('#btn-tv-window').addEventListener('click', () => {
+  if (!link.available) { toast('This browser can\'t link windows; use TV mode instead.', 4000); return; }
+  const w = window.open('tv.html', 'rpgaid-tv', 'popup,width=1280,height=720');
+  if (!w) toast('The browser blocked the new window. Allow pop-ups for this site and try again.', 5000);
+  else w.focus();
+});
+
+// ---- players on their own devices -------------------------------------------------
+
+const host = new Host({ state, library });
+panels.extraOwners = () => host.playerNames;
+const plDialog = $('#players-dialog');
+function joinLink() {
+  const u = new URL('player.html', location.href);
+  u.search = '';
+  u.searchParams.set('room', host.code || '');
+  const signal = new URLSearchParams(location.search).get('signal');
+  if (signal) u.searchParams.set('signal', signal);
+  return u.href;
+}
+function renderPlayers() {
+  const on = host.status !== 'off';
+  $('#pl-off').hidden = on;
+  $('#pl-on').hidden = !on;
+  $('#pl-code').textContent = host.code || '';
+  $('#pl-link').value = joinLink();
+  $('#pl-status').textContent = {
+    starting: 'Opening the room…',
+    open: 'The room is open. Players can join now.',
+    error: host.error,
+    off: '',
+  }[host.status];
+  $('#pl-status').classList.toggle('error', host.status === 'error');
+  const names = host.playerNames;
+  const owned = (n) => [...state.pieces.values()].filter((p) => (p.owner || '').toLowerCase() === n.toLowerCase()).map((p) => p.name);
+  $('#pl-list').innerHTML = names.length
+    ? names.map((n) => {
+      const pcs = owned(n);
+      return `<li><b>${esc(n)}</b> <span class="muted">${pcs.length ? `controls ${esc(pcs.join(', '))}` : 'controls no pieces yet: set a piece\'s "Controlled by" to this name'}</span></li>`;
+    }).join('')
+    : '<li class="muted">Nobody yet.</li>';
+  const count = $('#players-count');
+  count.hidden = !names.length;
+  count.textContent = names.length;
+  $('#btn-players').classList.toggle('on', host.status === 'open');
+  panels.schedule();
+}
+host.addEventListener('status', renderPlayers);
+state.addEventListener('change', () => { if (plDialog.open) renderPlayers(); });
+$('#btn-players').addEventListener('click', () => { renderPlayers(); plDialog.showModal(); });
+$('#pl-start').addEventListener('click', () => host.start());
+$('#pl-stop').addEventListener('click', () => host.stop());
+$('#pl-new').addEventListener('click', () => host.newCode());
+$('#pl-close').addEventListener('click', () => plDialog.close());
+$('#pl-close-off').addEventListener('click', () => plDialog.close());
+$('#pl-copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(joinLink()); toast('Link copied'); } catch { $('#pl-link').select(); }
+});
+// Reopen the room after a reload if it was open, so players reconnect by themselves.
+if (store.get('rpgaid.roomOpen', false)) host.start();
+host.addEventListener('status', () => store.set('rpgaid.roomOpen', host.status !== 'off'));
+
 // ---- help & status ----------------------------------------------------------
 
 $('#btn-help').addEventListener('click', () => $('#help').showModal());
@@ -447,4 +536,4 @@ interaction.addEventListener('placing', (e) => {
 });
 
 // expose for debugging in the browser console
-window.rpg = { state, board, interaction, panels, library };
+window.rpg = { state, board, interaction, panels, library, host, dice3d };

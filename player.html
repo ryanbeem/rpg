@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Battle Mat · Player</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.min.js",
+        "three/addons/": "./vendor/three/addons/",
+        "fflate": "./vendor/fflate/fflate.js"
+      }
+    }
+  </script>
+</head>
+<body class="player-page">
+  <form id="join" class="join-card">
+    <h1>Battle Mat</h1>
+    <p class="muted">Join your GM's table.</p>
+    <label>Room code <input id="join-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="e.g. K7QXM" required></label>
+    <label>Your name <input id="join-name" type="text" autocomplete="nickname" spellcheck="false" maxlength="40" placeholder="The name your GM uses for you" required></label>
+    <button id="join-go" class="accent" type="submit">Join</button>
+    <p id="join-msg" class="muted" role="status"></p>
+  </form>
+
+  <div id="game" hidden>
+    <header class="pl-bar">
+      <b class="brand">Battle Mat</b>
+      <span id="pl-who" class="muted"></span>
+      <span id="pl-conn" class="conn"></span>
+      <span class="seg pl-tabs" role="tablist">
+        <button data-tab="map" class="on">Map</button>
+        <button data-tab="eyes">Eyes</button>
+        <button data-tab="sheet" class="only-narrow">Sheet</button>
+      </span>
+    </header>
+    <div class="pl-body">
+      <aside id="pl-side" class="pl-side">
+        <div class="pl-char">
+          <img id="pl-portrait" alt="" width="96" height="96">
+          <div>
+            <select id="pl-piece" aria-label="Your character"></select>
+            <p id="pl-where" class="muted"></p>
+          </div>
+        </div>
+        <p id="pl-none" class="muted" hidden>Your GM hasn't given you a piece yet. Ask them to set a piece's <b>Controlled by</b> to your name.</p>
+        <div id="pl-sheet"></div>
+      </aside>
+      <section id="table" aria-label="Battle map">
+        <div class="overlay-ui pl-controls">
+          <button id="pl-left" title="Turn left (Q)">⟲ Turn</button>
+          <button id="pl-right" title="Turn right (E)">Turn ⟳</button>
+          <button id="pl-3d" class="map-only" title="Tilted view">3D</button>
+          <button id="pl-top" class="map-only" title="Straight down">Top</button>
+          <button id="pl-center" class="map-only" title="Center on your character">Find me</button>
+        </div>
+        <div id="pl-hint" class="overlay-ui pl-hint"></div>
+        <div id="dice-show" class="dice-show" aria-live="polite" hidden></div>
+      </section>
+    </div>
+  </div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="vendor/peerjs/peerjs.min.js"></script>
+  <script type="module" src="js/player.js"></script>
+</body>
+</html>

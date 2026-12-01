@@ -95,6 +95,7 @@ export class Board {
 
     this.clock = new THREE.Clock();
     this.mixers = new Set();
+    this.frameHooks = new Set(); // called every frame with the seconds since the last
     renderer.setAnimationLoop(() => this.render());
   }
 
@@ -257,10 +258,60 @@ export class Board {
     this.camera.updateProjectionMatrix();
   }
 
+  // ---- piece's-eye view -------------------------------------------------------
+  // Look out from a piece: eye height of its model, facing where it faces.
+  // look = { yaw, pitch } in degrees on top of its facing (drag to look around).
+
+  setPov(pieceId) {
+    if (this.pov?.id === pieceId) return;
+    const prev = this.pov && this.objects.get(this.pov.id);
+    if (prev) prev.userData.model.visible = true;
+    if (pieceId) {
+      if (!this.pov) this.savedCam = { pos: this.camera.position.clone(), target: this.controls.target.clone(), fov: this.camera.fov };
+      this.pov = { id: pieceId, yaw: 0, pitch: -8 };
+      this.controls.enabled = false;
+      this.camera.fov = 70;
+    } else {
+      this.pov = null;
+      this.controls.enabled = true;
+      if (this.savedCam) {
+        this.camera.position.copy(this.savedCam.pos);
+        this.controls.target.copy(this.savedCam.target);
+        this.camera.fov = this.savedCam.fov;
+      }
+    }
+    this.camera.updateProjectionMatrix();
+  }
+
+  lookAround(dYaw, dPitch) {
+    if (!this.pov) return;
+    this.pov.yaw = ((this.pov.yaw + dYaw + 540) % 360) - 180;
+    this.pov.pitch = Math.max(-60, Math.min(45, this.pov.pitch + dPitch));
+  }
+
+  placePovCamera() {
+    const root = this.objects.get(this.pov.id);
+    const piece = this.state.get(this.pov.id);
+    if (!root || !piece) return;
+    root.userData.model.visible = false; // don't look out from inside your own head
+    root.userData.label.visible = false;
+    const eye = Math.max(0.5, this.modelHeight(root) * 0.85);
+    const yaw = ((piece.rot || 0) + this.pov.yaw) * DEG;
+    const pitch = this.pov.pitch * DEG;
+    this.camera.position.set(piece.x, (piece.y || 0) + eye, piece.z);
+    this.camera.lookAt(
+      piece.x + Math.sin(yaw) * Math.cos(pitch),
+      (piece.y || 0) + eye + Math.sin(pitch),
+      piece.z + Math.cos(yaw) * Math.cos(pitch),
+    );
+  }
+
   render() {
     const dt = Math.min(this.clock.getDelta(), 0.1);
     for (const m of this.mixers) m.update(dt);
-    this.controls.update();
+    for (const f of this.frameHooks) f(dt);
+    if (this.pov) this.placePovCamera();
+    else this.controls.update();
     this.renderer.render(this.scene, this.camera);
     this.labelRenderer.render(this.scene, this.camera);
   }
@@ -316,6 +367,7 @@ export class Board {
     // labels are drawn separately, so they need hiding too
     label.visible = root.visible && this.showNames && isCreature;
     this.applyAnim(root, piece);
+    if (this.pov?.id === piece.id) root.userData.model.visible = false;
     if (this.selectedId === piece.id) this.placeRing(piece);
   }
 
