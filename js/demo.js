@@ -2,7 +2,7 @@
 export const DEMO_SCENE = {
   version: 1,
   name: 'Roadside camp (demo)',
-  board: { cols: 24, rows: 18, theme: 'grass' },
+  board: { cols: 24, rows: 18, theme: 'grass', gridType: 'hex' },
   pieces: [
     { assetId: 'bld-cottage', name: 'Old farmhouse', x: -7.5, z: -5.5, rot: 0, size: 3 },
     { assetId: 'bld-well', name: 'Well', x: -4.5, z: -2.5, rot: 0, size: 1 },

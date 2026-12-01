@@ -6,7 +6,8 @@ terrain from the library, and move them around as the game goes.
 
 ## What it does today
 
-- **3D table** with a square grid (each square is 5 ft). Rotate, tilt, pan and
+- **3D table** with a square or hex grid, chosen per map from the board menu
+  (each square or hex is 5 ft; the sample camp uses hexes). Rotate, tilt, pan and
   zoom, or switch to a straight-down view. Five surfaces: grassland, dungeon
   stone, desert, snow and tavern floor. The board size is adjustable.
 - **Starter library** of 28 low-poly models built in code: heroes, monsters
@@ -45,7 +46,7 @@ terrain from the library, and move them around as the game goes.
     tint; in TV mode fog is solid black and pieces under it aren't drawn.
   - **Measuring** (`M`): ruler, plus circle, cone and square spell areas with
     the squares they cover highlighted. Diagonals count 5 ft, 5/10 ft, or
-    exact distance.
+    exact distance. On hexes every step counts 5 ft.
   - **Map pictures**: put a picture (for example a downloaded battle map)
     under the grid from the board menu. Set columns and rows to match the
     map's own squares.
@@ -99,7 +100,8 @@ names, categories, sizes and settings, so it imports exactly as it was.
 | Path | What it is |
 | --- | --- |
 | `index.html`, `css/style.css` | Page and styling |
-| `js/state.js` | The table state: board settings and every piece. Saving, undo, grid maths |
+| `js/state.js` | The table state: board settings and every piece. Saving, undo |
+| `js/grid.js` | Square and hex grids: snapping, distances, fog cells, grid lines |
 | `js/assets.js` | The starter models and the asset registry |
 | `js/library.js` | Importing, storing (IndexedDB), editing and exporting your own assets |
 | `js/thumbs.js` | Library thumbnails |

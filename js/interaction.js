@@ -203,9 +203,9 @@ export class Interaction extends EventTarget {
   }
 
   clampToBoard(p) {
-    const { cols, rows } = this.state.board;
-    p.x = Math.max(-cols / 2 + 0.01, Math.min(cols / 2 - 0.01, p.x));
-    p.z = Math.max(-rows / 2 + 0.01, Math.min(rows / 2 - 0.01, p.z));
+    const q = this.state.grid.clampPoint(p.x, p.z);
+    p.x = q.x;
+    p.z = q.z;
     return p;
   }
 
@@ -219,8 +219,7 @@ export class Interaction extends EventTarget {
   }
 
   inBoard(p) {
-    const { cols, rows } = this.state.board;
-    return Math.abs(p.x) <= cols / 2 && Math.abs(p.z) <= rows / 2;
+    return this.state.grid.onMat(p.x, p.z);
   }
 
   // ---- actions on the selected piece -----------------------------------------
@@ -236,7 +235,7 @@ export class Interaction extends EventTarget {
     const piece = this.state.get(this.selectedId);
     if (!piece) return;
     this.state.checkpoint();
-    this.state.update(piece.id, this.state.snap(piece.x + dc, piece.z + dr, piece.size, false));
+    this.state.update(piece.id, this.state.grid.step(piece, dc, dr));
   }
 
   deleteSelected() {
@@ -250,7 +249,7 @@ export class Interaction extends EventTarget {
     const piece = this.state.get(this.selectedId);
     if (!piece) return;
     this.state.checkpoint();
-    const pos = this.state.snap(piece.x + piece.size, piece.z, piece.size, false);
+    const pos = this.state.snap(piece.x + piece.size, piece.z, piece.size, this.state.grid.kind === 'hex');
     const copy = this.state.add({
       ...piece, id: undefined, name: this.nextName({ name: piece.name.replace(/ \d+$/, '') }), ...pos,
     });
